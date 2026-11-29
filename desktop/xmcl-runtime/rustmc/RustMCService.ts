@@ -7,7 +7,7 @@ import {
 } from '@xmcl/runtime-api'
 import { download, ProgressTrackerSingle } from '@xmcl/file-transfer'
 import { AnyError } from '@xmcl/utils'
-import { ChildProcessWithoutNullStreams, spawn } from 'child_process'
+import { ChildProcessWithoutNullStreams, spawn, spawnSync } from 'child_process'
 import { chmod, mkdir, readdir, stat } from 'fs/promises'
 import { join } from 'path'
 import { Inject, LauncherAppKey } from '~/app'
@@ -91,12 +91,9 @@ export class RustMCService extends AbstractService implements IRustMCService {
 
   constructor(@Inject(LauncherAppKey) app: LauncherApp) {
     super(app)
-    app.registryDisposer(() => {
-      if (this.server) {
-        this.server.kill()
-        this.server = undefined
-      }
-    })
+    app.registryDisposer(() => this.killServer())
+    // 关掉启动器就把服务端一起收掉，否则子进程会一直挂着、主进程也退不干净
+    app.on('window-all-closed', () => this.killServer())
   }
 
   private get root() {
@@ -311,15 +308,37 @@ export class RustMCService extends AbstractService implements IRustMCService {
     return this.serverState
   }
 
-  async stopServer(): Promise<RustMCServerState> {
+  /**
+   * 强杀服务端进程树并断开管道。
+   *
+   * Windows 上 `child.kill()` 只发 TerminateProcess，孙进程会留下；更麻烦的是
+   * stdout/stderr 的 pipe 句柄没释放时，Electron 主进程的事件循环不会退出，
+   * 关掉启动器会卡在那里（实机验证时踩到）。
+   */
+  private killServer() {
     const child = this.server
-    if (!child || !child.pid) return this.serverState
-    this.pushLines(['—— 正在停止服务端 ——'])
-    if (this.platformKey === 'win') {
-      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
-    } else {
-      child.kill('SIGTERM')
+    this.server = undefined
+    this.serverState = { running: false }
+    if (!child || !child.pid) return
+    try {
+      child.stdout?.destroy()
+      child.stderr?.destroy()
+      child.stdin?.destroy()
+    } catch {
+      // 管道已经关了，忽略
     }
+    if (this.platformKey === 'win') {
+      spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+    } else {
+      child.kill('SIGKILL')
+    }
+  }
+
+  async stopServer(): Promise<RustMCServerState> {
+    if (!this.server) return this.serverState
+    this.pushLines(['—— 正在停止服务端 ——'])
+    this.killServer()
+    this.emit('rust-mc-server-state', this.serverState)
     return this.serverState
   }
 

@@ -17,7 +17,13 @@
 
     <h2 class="text-subtitle-1 font-weight-bold mb-3">{{ t('rustmc.clients') }}</h2>
     <div class="rustmc__grid">
-      <v-card v-for="client in clients" :key="client.id" variant="tonal" class="rustmc__card">
+      <v-card
+        v-for="client in clients"
+        :key="client.id"
+        :data-testid="`rustmc-client-${client.id}`"
+        variant="tonal"
+        class="rustmc__card"
+      >
         <v-card-item>
           <v-card-title class="d-flex align-center gap-2">
             {{ client.name }}
@@ -57,15 +63,16 @@
             variant="flat"
             size="small"
             :loading="busy[client.id]"
+            data-testid="rustmc-client-install"
             @click="install(client.id)"
           >
             {{ t('rustmc.download') }}
           </v-btn>
           <template v-else-if="client.downloadable">
-            <v-btn color="primary" variant="flat" size="small" @click="launch(client.id)">
+            <v-btn color="primary" variant="flat" size="small" data-testid="rustmc-client-launch" @click="launch(client.id)">
               {{ t(platform === 'mac' ? 'rustmc.openImage' : platform === 'win' ? 'rustmc.runInstaller' : 'rustmc.runClient') }}
             </v-btn>
-            <v-btn variant="text" size="small" :loading="busy[client.id]" @click="install(client.id, true)">
+            <v-btn variant="text" size="small" :loading="busy[client.id]" data-testid="rustmc-client-redownload" @click="install(client.id, true)">
               {{ t('rustmc.redownload') }}
             </v-btn>
           </template>
@@ -80,7 +87,7 @@
     </div>
 
     <h2 class="text-subtitle-1 font-weight-bold mt-8 mb-3">{{ t('rustmc.server') }}</h2>
-    <v-card variant="tonal" class="rustmc__card">
+    <v-card variant="tonal" class="rustmc__card" data-testid="rustmc-server">
       <v-card-item>
         <v-card-title class="d-flex align-center gap-2">
           Pumpkin
@@ -124,6 +131,7 @@
           variant="flat"
           size="small"
           :loading="busy.pumpkin"
+          data-testid="rustmc-server-install"
           @click="installServer"
         >
           {{ t('rustmc.downloadServer') }}
@@ -134,6 +142,7 @@
           variant="flat"
           size="small"
           :loading="busy.pumpkin"
+          data-testid="rustmc-server-start"
           @click="startServer"
         >
           {{ t('rustmc.startServer') }}
@@ -144,6 +153,7 @@
           variant="flat"
           size="small"
           :loading="busy.pumpkin"
+          data-testid="rustmc-server-stop"
           @click="stopServer"
         >
           {{ t('rustmc.stopServer') }}
@@ -160,7 +170,7 @@
       </v-card-actions>
 
       <v-card-text>
-        <div ref="consoleEl" class="rustmc__console">
+        <div ref="consoleEl" class="rustmc__console" data-testid="rustmc-server-console">
           <div v-if="!logs.length" class="opacity-50">{{ t('rustmc.consoleEmpty') }}</div>
           <div v-for="(line, i) in logs" :key="i">{{ line }}</div>
         </div>

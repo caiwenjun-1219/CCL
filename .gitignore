@@ -30,6 +30,7 @@ probe_mirrors*.py
 # 构建产物
 /*.exe
 /*.msi
+/*.zip
 
 # Android 签名密钥与安装包产物（绝不入库）
 keys/
@@ -39,6 +40,8 @@ keys/
 # 调试截图/临时脚本
 .tmp/
 .tmp-shots/
+.workbuddy/
+email-templates/
 
 # 子项目构建产物（根目录的 /dist/ /build/ 收紧了，这里单独补）
 website/dist/
