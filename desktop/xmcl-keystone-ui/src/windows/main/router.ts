@@ -141,5 +141,9 @@ export const router = createRouter({
       component: MultiplayerDesktop,
       meta: { workspaceSidePanel: true },
     },
+    {
+      path: '/rust',
+      component: () => import('@/views/RustMinecraft.vue'),
+    },
   ],
 })

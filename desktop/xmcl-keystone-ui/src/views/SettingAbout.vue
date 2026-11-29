@@ -14,7 +14,7 @@
           <div>
             <a
               class="text-h5 font-weight-bold text-decoration-none"
-              href="https://www.xmcl.app"
+              href="https://ccl.caiwenjun.top"
               target="_blank"
               v-shared-tooltip="() => 'CCL'"
             >

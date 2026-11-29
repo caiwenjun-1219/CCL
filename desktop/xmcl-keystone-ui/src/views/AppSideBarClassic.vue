@@ -117,6 +117,18 @@
       </AppSideBarItem>
 
       <AppSideBarItem
+        data-testid="nav-rustmc"
+        v-shared-tooltip.right="() => t('rustmc.name')"
+        to="/rust"
+        :active="isRustMCActive"
+        :aria-label="rustmcAriaLabel"
+      >
+        <v-icon class="sidebar-item__icon" :size="23">
+          memory
+        </v-icon>
+      </AppSideBarItem>
+
+      <AppSideBarItem
         data-testid="nav-settings"
         v-shared-tooltip.right="() => t('setting.name', 2)"
         to="/setting"
@@ -236,6 +248,18 @@
       </v-btn>
 
       <v-btn
+        data-testid="nav-rustmc"
+        v-shared-tooltip.bottom="t('rustmc.name')"
+        icon
+        to="/rust"
+        :active="isRustMCActive"
+        :aria-label="rustmcAriaLabel"
+        class="non-moveable mr-1"
+      >
+        <v-icon :size="23">memory</v-icon>
+      </v-btn>
+
+      <v-btn
         data-testid="nav-settings"
         v-shared-tooltip.bottom="t('setting.name', 2)"
         icon
@@ -309,6 +333,8 @@ const agentTooltip = () => agentAriaLabel.value
 const multiplayerAriaLabel = computed(() => t('multiplayer.togetherName'))
 const isMultiplayerActive = computed(() => route.path === '/multiplayer')
 const settingsAriaLabel = computed(() => t('setting.name', 2))
+const rustmcAriaLabel = computed(() => t('rustmc.name'))
+const isRustMCActive = computed(() => route.path.startsWith('/rust'))
 
 function goBack() {
   back()

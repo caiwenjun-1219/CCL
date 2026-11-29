@@ -130,6 +130,7 @@ export class CclUpdater implements LauncherAppUpdater {
       files: [{ name: basename(new URL(url).pathname) || `ccl-${latest.version}`, url }],
       newUpdate: data.updateAvailable,
       operation: ElectronUpdateOperation.Ccl,
+      mandatory: data.mandatory && data.updateAvailable,
     }
   }
 

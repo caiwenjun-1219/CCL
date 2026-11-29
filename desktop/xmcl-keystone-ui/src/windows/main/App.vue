@@ -33,6 +33,7 @@
     <UserProfileDialog :value="userProfileDialogShown" @input="userProfileDialogShown = $event" />
     <LittleSkinLoginDialog />
     <CclAnnouncementDialog v-if="!isBigPicture" />
+    <CclUpdateDialog v-if="!isBigPicture" />
     <component :is="lazyDialogComponent" v-if="lazyDialogComponent" />
     <AppSideBarGroupSettingDialog :default-color="defaultColor" />
     <AppSideBarAutoGroupDialog />
@@ -49,6 +50,7 @@
     <UserProfileDialog :value="userProfileDialogShown" @input="userProfileDialogShown = $event" />
     <LittleSkinLoginDialog />
     <CclAnnouncementDialog />
+    <CclUpdateDialog />
     <component :is="lazyDialogComponent" v-if="lazyDialogComponent" />
     <AppGamepadPrompt />
   </v-app>
@@ -86,6 +88,7 @@ import AppGameExitDialog from '@/views/AppGameExitDialog.vue'
 import AppUnauthenticatedWarningDialog from '@/views/AppUnauthenticatedWarningDialog.vue'
 import LittleSkinLoginDialog from '@/components/LittleSkinLoginDialog.vue'
 import CclAnnouncementDialog from '@/views/CclAnnouncementDialog.vue'
+import CclUpdateDialog from '@/views/CclUpdateDialog.vue'
 import UserProfileDialog from '@/components/UserProfileDialog.vue'
 import AppNotifier from '@/views/AppNotifier.vue'
 import AppSideBarClassic from '@/views/AppSideBarClassic.vue'

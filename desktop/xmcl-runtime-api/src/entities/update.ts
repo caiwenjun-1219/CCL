@@ -63,6 +63,10 @@ export interface ReleaseInfo {
    * The suggested operation for the update
    */
   operation: string
+  /**
+   * 服务端要求必须更新（不能跳过、弹窗关不掉）。只有 CCL 自定义更新器会带。
+   */
+  mandatory?: boolean
 }
 
 /** Explicit host limitation, independent of release discovery and update status.

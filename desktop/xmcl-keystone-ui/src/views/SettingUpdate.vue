@@ -89,7 +89,7 @@ import SettingCard from '@/components/SettingCard.vue'
 import SettingItem from '@/components/SettingItem.vue'
 import AppImageUpdateSettings from './AppImageUpdateSettings.vue'
 
-const { show: showUpdateInfo } = useDialog('update-info')
+const { show: showUpdateInfo } = useDialog('ccl-update')
 const disableUpdate = false // state.env !== 'raw'
 function openReleases() {
   window.open('https://github.com/caiwenjun-1219/CCL/releases', 'browser')

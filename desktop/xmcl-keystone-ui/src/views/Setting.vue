@@ -138,7 +138,6 @@
 
       <SettingJavaInstaller />
 
-      <SettingUpdateInfoDialog />
       <SettingMigrationDialog />
       <BackupCreateDialog />
       <BackupRestoreDialog />
@@ -149,7 +148,6 @@
 <script lang="ts" setup>
 import { ref, computed, nextTick, onMounted, onUnmounted, provide, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import SettingUpdateInfoDialog from './SettingUpdateInfoDialog.vue'
 import SettingUpdate from './SettingUpdate.vue'
 import SettingGeneral from './SettingGeneral.vue'
 import SettingMigrationDialog from './SettingMigrationDialog.vue'
