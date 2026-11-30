@@ -3065,11 +3065,16 @@ rustmc:
   refresh: Refresh
   clients: Clients
   downloaded: Downloaded
-  download: Download
-  redownload: Download again
-  runInstaller: Run installer
-  runClient: Launch
-  openImage: Open image
+  installed: Installed
+  running: Running
+  install: Download and install
+  reinstall: Reinstall
+  start: Start
+  stop: Stop
+  runningFor: Uptime
+  exited: 'Exited (code {code})'
+  clientHint: The installer runs silently into the launcher's rust-mc folder and the launcher owns the process. Closing the launcher stops it.
+  clientInstalledHint: Installed. Press Start and the launcher runs it and owns the process.
   openFolder: Open folder
   homepage: Homepage
   server: Server

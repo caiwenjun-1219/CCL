@@ -3050,11 +3050,16 @@ rustmc:
   refresh: 刷新
   clients: 客户端
   downloaded: 已下载
-  download: 下载
-  redownload: 重新下载
-  runInstaller: 运行安装程序
-  runClient: 启动
-  openImage: 打开镜像
+  installed: 已安装
+  running: 运行中
+  install: 下载并安装
+  reinstall: 重新安装
+  start: 启动
+  stop: 停止
+  runningFor: 已运行
+  exited: 已退出（退出码 {code}）
+  clientHint: 安装包会静默装进启动器的 rust-mc 目录，进程由启动器托管；关掉启动器会一起结束。
+  clientInstalledHint: 已装好，点「启动」由启动器拉起客户端并接管进程。
   openFolder: 打开目录
   homepage: 官网
   server: 服务端

@@ -2,11 +2,21 @@ import { GenericEventEmitter } from '../events'
 import { ServiceKey } from './Service'
 
 /**
- * Rust 重写的 Minecraft 客户端 / 服务端的下载与启动。
+ * Rust 重写的 Minecraft 客户端 / 服务端的下载、安装与启动。
  *
- * 这些东西跟 Java 版实例没有任何关系：不用 Java、不读 `.minecraft`，
- * 就是把官方发的二进制下到本地然后跑起来，所以单独一个服务。
+ * 这些东西跟 Java 版实例没有任何关系：不用 Java、不读 `.minecraft`。
+ * 区别在于服务端是我们能直接动手的裸二进制，客户端官方只发安装包，
+ * 所以这里多做一步：下载安装包 → 静默装进启动器的受控目录 → 由启动器
+ * 接管进程，而不是把安装包丢给系统就撒手不管。
  */
+export interface RustMCClientState {
+  running: boolean
+  pid?: number
+  startedAt?: number
+  /** 最近一次退出的退出码；信号终止时为 null，未退出过为 undefined */
+  exitCode?: number | null
+}
+
 export interface RustMCClient {
   /** `pomme` / `horizon` / `stevenarella` */
   id: string
@@ -18,12 +28,13 @@ export interface RustMCClient {
   downloadable: boolean
   /** `downloadable === false` 时说明原因 */
   unavailableReason?: string
-  /** 下载后的文件名 */
-  fileName?: string
-  /** 这一版的值不值得重新下（用 URL 里的 tag 近似，`latest` 表示总拿最新） */
+  /** 安装包（或 AppImage）已下载 */
+  downloaded: boolean
+  /** 已装好，`executable` 可用 */
   installed: boolean
-  /** 已下载文件的绝对路径 */
-  path?: string
+  /** 安装后的主程序绝对路径 */
+  executable?: string
+  state: RustMCClientState
 }
 
 export interface RustMCServerState {
@@ -51,16 +62,24 @@ export interface RustMCProgress {
 
 export interface RustMCServiceEventMap {
   'rust-mc-progress': RustMCProgress
+  'rust-mc-client-log': { id: string; lines: string[] }
+  'rust-mc-client-state': { id: string; state: RustMCClientState }
   'rust-mc-server-log': { lines: string[] }
   'rust-mc-server-state': RustMCServerState
 }
 
 export interface RustMCService extends GenericEventEmitter<RustMCServiceEventMap> {
   listClients(): Promise<RustMCClient[]>
-  /** force 为真时忽略已下载的文件，重新下 */
+  /**
+   * 下载安装包并装进受控目录（Windows 静默安装、Linux 赋权、macOS 挂载 dmg 拷 .app）。
+   * force 为真时先删掉旧安装再重来。
+   */
   installClient(id: string, options?: { force?: boolean }): Promise<RustMCClient>
-  /** 运行已下载的安装包 / 可执行文件；macOS 上是打开 dmg */
-  launchClient(id: string): Promise<void>
+  /** 由启动器启动客户端，接管 stdout/stderr 与退出 */
+  startClient(id: string): Promise<RustMCClientState>
+  stopClient(id: string): Promise<RustMCClientState>
+  /** 最近的控制台输出（最多 500 行） */
+  getClientLog(id: string): Promise<string[]>
   openClientFolder(id: string): Promise<void>
 
   getServer(): Promise<RustMCServer>
