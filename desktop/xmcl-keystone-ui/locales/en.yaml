@@ -3059,37 +3059,6 @@ bigPicture:
   qaFeedbackDesc: Report an issue or give feedback
   qaExitDesc: Return to desktop mode
 
-rustmc:
-  name: Rust Edition
-  description: Minecraft clients and servers rewritten in Rust. No Java needed, just download and run.
-  refresh: Refresh
-  clients: Clients
-  downloaded: Downloaded
-  installed: Installed
-  running: Running
-  install: Download and install
-  reinstall: Reinstall
-  start: Start
-  stop: Stop
-  runningFor: Uptime
-  exited: 'Exited (code {code})'
-  clientHint: The installer runs silently into the launcher's rust-mc folder and the launcher owns the process. Closing the launcher stops it.
-  clientInstalledHint: Installed. Press Start and the launcher runs it and owns the process.
-  openFolder: Open folder
-  homepage: Homepage
-  server: Server
-  serverDescription: Pumpkin — a Minecraft server written in Rust. Java and Bedrock players can join the same world.
-  serverHint: Downloads into rust-mc/pumpkin and runs from the server subfolder. The config is generated on first start, default port 25565.
-  notDownloaded: Not downloaded
-  serverRunning: Running
-  serverStopped: Stopped
-  downloadServer: Download server
-  startServer: Start server
-  stopServer: Stop server
-  openServerFolder: Open server folder
-  clearLog: Clear output
-  consoleEmpty: No output yet. The server console shows up here once you start it.
-
 cclUpdate:
   title: Update available
   mandatoryTitle: Update required to continue

@@ -3044,37 +3044,6 @@ bigPicture:
   qaFeedbackDesc: Report an issue or give feedback
   qaExitDesc: Return to desktop mode
 
-rustmc:
-  name: Rust 版
-  description: Rust 重写的 Minecraft 客户端与服务端：不用 Java，下完直接跑。
-  refresh: 刷新
-  clients: 客户端
-  downloaded: 已下载
-  installed: 已安装
-  running: 运行中
-  install: 下载并安装
-  reinstall: 重新安装
-  start: 启动
-  stop: 停止
-  runningFor: 已运行
-  exited: 已退出（退出码 {code}）
-  clientHint: 安装包会静默装进启动器的 rust-mc 目录，进程由启动器托管；关掉启动器会一起结束。
-  clientInstalledHint: 已装好，点「启动」由启动器拉起客户端并接管进程。
-  openFolder: 打开目录
-  homepage: 官网
-  server: 服务端
-  serverDescription: Pumpkin —— Rust 写的 Minecraft 服务端，Java 版和基岩版玩家可以进同一个世界。
-  serverHint: 会下载到 rust-mc/pumpkin，并在 server 子目录里开服；首次启动自动生成配置，默认端口 25565。
-  notDownloaded: 未下载
-  serverRunning: 运行中
-  serverStopped: 已停止
-  downloadServer: 下载服务端
-  startServer: 启动服务端
-  stopServer: 停止服务端
-  openServerFolder: 打开服务器目录
-  clearLog: 清空输出
-  consoleEmpty: 还没有输出，启动服务端后这里会实时显示控制台。
-
 cclUpdate:
   title: 发现新版本
   mandatoryTitle: 需要更新才能继续使用
