@@ -239,6 +239,12 @@ section{padding:76px 0}
 }
 .dl-card:hover{border-color:rgba(18,134,158,.4);box-shadow:0 12px 30px rgba(16,36,64,.09)}
 .dl-card.reco{border-color:rgba(18,134,158,.45);box-shadow:0 10px 28px rgba(18,134,158,.12)}
+/* 自研版是另一条产品线，横跨整行，不和四端并列 */
+.dl-card.wide{grid-column:1/-1;border-style:dashed;border-color:rgba(18,134,158,.32)}
+.dl-card.wide ul{display:flex;flex-wrap:wrap;gap:4px 30px;margin:12px 0 16px}
+.dl-card.wide li{padding:0}
+.dl-card.wide .desc{flex:none}
+.dl-card.wide .mini-btn{flex:0 0 auto;min-width:180px}
 .dl-tag{
   align-self:flex-start;font-size:11.5px;font-weight:700;letter-spacing:1px;
   padding:3px 10px;border-radius:6px;margin-bottom:12px;
@@ -553,7 +559,7 @@ footer .f-links a:hover{color:var(--brand)}
       <div class="sec-head reveal">
         <span class="kicker">Download</span>
         <h2>下载 CCL</h2>
-        <p>Windows 安装包、macOS dmg、Linux 安装包与 Android APK 均为当前最新构建，安装前建议核对 SHA-256。全部走 CCL 加速节点，国内直连即可下载。</p>
+        <p>Windows 安装包、macOS dmg、Linux 安装包与 Android APK 均为当前最新构建，安装前建议核对 SHA-256。全部走 CCL 加速节点，国内直连即可下载。另外还有一条独立的自研启动器分支（Rust 编写，单文件免安装），功能比桌面端精简。</p>
       </div>
       <div class="dl-grid">
         <div class="dl-card reco reveal">
@@ -615,7 +621,23 @@ footer .f-links a:hover{color:var(--brand)}
             <a class="mini-btn solid" href="https://zh.ccl.caiwenjun.top/dl/gh/caiwenjun-1219/CCL-Android/releases/download/v3.0.2/CCL-3.0.2-android-arm64.apk">⬇ 下载 APK</a>
             <a class="mini-btn line" href="https://github.com/caiwenjun-1219/CCL-Android/releases" target="_blank" rel="noopener">全部版本</a>
           </div>
-          <div class="sha">SHA-256 f99d9b72e6031e9ab7b5a72e80ef2dc2f360a02839910a6a3172784f67eea5c8</div>
+          <div class="sha">SHA-256 46074e67d4e70083e70d47d6ed11231acd4874d370d4cd0b73d2cec8cbd59188</div>
+        </div>
+        <div class="dl-card wide reveal">
+          <span class="dl-tag">自研版 · Windows</span>
+          <h3>CCL 自研版 0.1.0</h3>
+          <p class="desc">另一条产品线：从零用 Rust 写的轻量启动器，界面是液态玻璃风格。它只做两件事——启动和补文件，游戏本体仍然是官方客户端，不修改任何游戏内容。</p>
+          <ul>
+            <li>Windows 10 / 11 · 64 位</li>
+            <li>单文件 9.9 MB · 免安装</li>
+            <li>自带 Java 检测与一键下载</li>
+            <li>每个版本独立存档目录</li>
+          </ul>
+          <div class="dl-actions">
+            <a class="mini-btn solid" href="https://zh.ccl.caiwenjun.top/dl/gh/caiwenjun-1219/CCL-Launcher/releases/download/v0.1.0/CCL-Launcher-0.1.0-win-x64.exe">⬇ 下载自研版</a>
+            <a class="mini-btn line" href="https://github.com/caiwenjun-1219/CCL-Launcher/releases" target="_blank" rel="noopener">全部版本</a>
+          </div>
+          <div class="sha">SHA-256 b43c35299ac6a623cca04feaf1129b963e959dd25ee297fb4685816e7283f28f</div>
         </div>
       </div>
       <p class="reveal" style="text-align:center;margin-top:22px;font-size:13.5px;color:var(--ink-3)">
