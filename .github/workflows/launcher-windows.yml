@@ -32,6 +32,7 @@ jobs:
         run: cargo build --release --locked
 
       - name: 打包并算校验值
+        id: pack
         working-directory: launcher
         shell: pwsh
         run: |
@@ -48,6 +49,7 @@ jobs:
             "$hash  $f" | Out-File -FilePath "$f.sha256" -Encoding ascii -NoNewline
           }
 
+          "version=$version" >> $env:GITHUB_OUTPUT
           Get-ChildItem "$base.*" | Select-Object Name, Length | Format-Table
 
       - name: 上传到 Release
@@ -55,7 +57,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: CCL 自研版 ${{ github.ref_name }}
+          name: CCL 自研版 ${{ steps.pack.outputs.version }}
           files: |
             launcher/CCL-Launcher-*.exe
             launcher/CCL-Launcher-*.zip
