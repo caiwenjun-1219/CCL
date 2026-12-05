@@ -1,14 +1,20 @@
 //! CCL 启动器：液态玻璃外壳 + 官方 Minecraft 客户端托管。
 
+// release 构建不带控制台窗口：双击 exe 时不会先弹一个黑框。
+// debug 构建保留控制台，方便看日志和 panic。
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod account;
 mod download;
 mod glass;
 mod http;
 mod java;
 mod launch;
+mod microsoft;
 mod theme;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 
@@ -55,6 +61,12 @@ enum Page {
     Settings,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AccountTab {
+    Ccl,
+    Microsoft,
+}
+
 #[derive(Clone)]
 struct Config {
     name: String,
@@ -70,6 +82,41 @@ impl Default for Config {
             addr: "127.0.0.1:25565".to_owned(),
             memory_mb: 2048,
             version: String::new(),
+        }
+    }
+}
+
+/// 版本浏览器：列出全部版本，按加载器筛选，支持搜索和滚动。
+struct Browser {
+    open: bool,
+    /// 当前筛选的加载器；Vanilla 下再按 release/snapshot/远古 分
+    tab: download::Loader,
+    query: String,
+    scroll: f32,
+    /// 选中的 MC 版本，底部那条加载器版本选择针对它
+    picked: String,
+    /// picked 可用的加载器版本
+    loaders: Vec<String>,
+    loaders_for: String,
+    loaders_rx: Option<Receiver<Result<Vec<String>, String>>>,
+    /// 底部条上当前选中的加载器版本下标
+    loader_idx: usize,
+    error: String,
+}
+
+impl Default for Browser {
+    fn default() -> Self {
+        Self {
+            open: false,
+            tab: download::Loader::Vanilla,
+            query: String::new(),
+            scroll: 0.0,
+            picked: String::new(),
+            loaders: Vec::new(),
+            loaders_for: String::new(),
+            loaders_rx: None,
+            loader_idx: 0,
+            error: String::new(),
         }
     }
 }
@@ -96,14 +143,25 @@ struct App {
     session: Option<account::Session>,
     login_name: String,
     login_pass: String,
+    login_code: String,
     login_rx: Option<Receiver<Result<account::Session, String>>>,
     login_error: String,
+
+    /// 账号页当前看的是哪个 tab
+    account_tab: AccountTab,
+    /// 微软登录：用户码、进度、取消开关
+    ms_rx: Option<Receiver<microsoft::Event>>,
+    ms_code: Option<microsoft::DeviceCode>,
+    ms_stage: String,
+    ms_cancel: Arc<AtomicBool>,
 
     manifest: Vec<download::VersionEntry>,
     manifest_rx: Option<Receiver<Result<Vec<download::VersionEntry>, String>>>,
     manifest_error: String,
     dl: Option<Arc<download::Progress>>,
+    /// 正在装的版本显示名（加载器版本是拼出来的，和列表里的 MC 号不一样）
     dl_version: String,
+    browser: Browser,
 
     backdrop: Option<egui::TextureHandle>,
     /// 标题栏只刷一次深色
@@ -158,13 +216,24 @@ impl App {
             session: account::load(),
             login_name: String::new(),
             login_pass: String::new(),
+            login_code: String::new(),
             login_rx: None,
             login_error: String::new(),
+            account_tab: if std::env::var("CCL_ACC_TAB").as_deref() == Ok("ms") {
+                AccountTab::Microsoft
+            } else {
+                AccountTab::Ccl
+            },
+            ms_rx: None,
+            ms_code: None,
+            ms_stage: String::new(),
+            ms_cancel: Arc::new(AtomicBool::new(false)),
             manifest: Vec::new(),
             manifest_rx: None,
             manifest_error: String::new(),
             dl: None,
             dl_version: String::new(),
+            browser: Browser::default(),
             backdrop: load_backdrop(&cc.egui_ctx),
             titlebar_done: false,
             shot_path: std::env::var("CCL_SHOT").ok(),
@@ -182,14 +251,68 @@ impl App {
             if let Some((u, pw)) = pair.split_once(':') {
                 app.login_name = u.to_owned();
                 app.login_pass = pw.to_owned();
-                app.login_rx = Some(account::login_async(u.to_owned(), pw.to_owned()));
+                app.login_rx = Some(account::login_ccl_async(u.to_owned(), pw.to_owned(), String::new()));
             }
         }
-        if let Ok(id) = std::env::var("CCL_DOWNLOAD") {
-            app.start_download(&id);
+        // CCL_DOWNLOAD=26.3 或 CCL_DOWNLOAD=fabric:26.3:0.16.9 便于命令行验证
+        if let Ok(spec) = std::env::var("CCL_DOWNLOAD") {
+            let parts: Vec<&str> = spec.split(':').collect();
+            let (loader, mc, ver) = match parts.first().copied() {
+                Some("fabric") if parts.len() >= 2 => (
+                    download::Loader::Fabric,
+                    parts[1].to_owned(),
+                    parts.get(2).map(|s| s.to_string()),
+                ),
+                Some("quilt") if parts.len() >= 2 => (
+                    download::Loader::Quilt,
+                    parts[1].to_owned(),
+                    parts.get(2).map(|s| s.to_string()),
+                ),
+                Some("forge") if parts.len() >= 2 => (
+                    download::Loader::Forge,
+                    parts[1].to_owned(),
+                    parts.get(2).map(|s| s.to_string()),
+                ),
+                Some("neoforge") if parts.len() >= 2 => (
+                    download::Loader::NeoForge,
+                    parts[1].to_owned(),
+                    parts.get(2).map(|s| s.to_string()),
+                ),
+                Some("labymod") if parts.len() >= 2 => (
+                    download::Loader::LabyMod,
+                    parts[1].to_owned(),
+                    parts.get(2).map(|s| s.to_string()),
+                ),
+                _ => (download::Loader::Vanilla, spec.clone(), None),
+            };
+            app.start_download(download::InstallRequest {
+                mc,
+                loader,
+                loader_version: ver,
+            });
         }
         if std::env::var("CCL_JAVA_DOWNLOAD").is_ok() {
             app.download_java();
+        }
+        // 截图验收用：直接打开版本浏览器
+        if std::env::var("CCL_BROWSER").is_ok() {
+            app.browser.open = true;
+            if let Ok(tab) = std::env::var("CCL_BROWSER_TAB") {
+                app.browser.tab = match tab.as_str() {
+                    "fabric" => download::Loader::Fabric,
+                    "quilt" => download::Loader::Quilt,
+                    "forge" => download::Loader::Forge,
+                    "neoforge" => download::Loader::NeoForge,
+                    "labymod" => download::Loader::LabyMod,
+                    _ => download::Loader::Vanilla,
+                };
+            }
+        }
+        // 调试：直接拉起微软登录，方便验证 device code 全链路
+        if std::env::var("CCL_MS_LOGIN").is_ok() {
+            app.account_tab = AccountTab::Microsoft;
+            app.ms_stage = "正在申请登录码…".to_owned();
+            app.ms_rx = Some(account::login_microsoft_async(app.ms_cancel.clone()));
         }
         if std::env::var("CCL_LAUNCH").is_ok() {
             app.start_game(None);
@@ -203,12 +326,48 @@ impl App {
         if self.cfg.name.trim().is_empty() {
             self.cfg.name = "Player".to_owned();
         }
+
+        // 有会话就把真凭据带进游戏；CCL 账号还得先把 authlib-injector 备好，
+        // 否则游戏不认自建登录服，会当成离线启动。
+        let auth = match &self.session {
+            Some(s) if s.game.is_live() => {
+                let mut agent = None;
+                if s.game.yggdrasil.is_some() {
+                    match account::ensure_authlib_injector(&self.game_dir) {
+                        Ok(jar) => {
+                            agent = Some(format!(
+                                "{}={}",
+                                jar.display(),
+                                s.game.yggdrasil.clone().unwrap_or_default()
+                            ));
+                        }
+                        Err(e) => {
+                            self.status = format!("认证组件下载失败：{e:#}");
+                            return;
+                        }
+                    }
+                }
+                launch::Auth {
+                    name: s.game.name.clone(),
+                    uuid: s.game.uuid.clone(),
+                    access_token: s.game.access_token.clone(),
+                    user_type: s.game.user_type.clone(),
+                    java_agent: agent,
+                }
+            }
+            _ => launch::Auth {
+                name: self.cfg.name.trim().to_owned(),
+                ..Default::default()
+            },
+        };
+
         let spec = LaunchSpec {
             game_dir: self.game_dir.clone(),
             java: self.java.clone(),
             version: self.version.clone(),
-            username: self.cfg.name.trim().to_owned(),
+            username: auth.name.clone(),
             memory_mb: self.cfg.memory_mb,
+            auth,
             server,
         };
         match launch::launch(&spec) {
@@ -222,12 +381,359 @@ impl App {
         }
     }
 
-    fn start_download(&mut self, id: &str) {
+    fn start_download(&mut self, req: download::InstallRequest) {
         let prog = download::Progress::new();
+        let label = match &req.loader_version {
+            Some(v) if !v.is_empty() => req.loader.version_id(&req.mc, v),
+            // 没指定加载器版本时，装完之前还不知道具体用哪个，先显示个大概
+            _ => format!("{} {}", req.loader.label(), req.mc),
+        };
         self.dl = Some(prog.clone());
-        self.dl_version = id.to_owned();
-        self.status = format!("正在下载 {id}");
-        download::install(self.game_dir.clone(), id.to_owned(), prog);
+        self.dl_version = label.clone();
+        self.status = format!("正在下载 {label}");
+        download::install(self.game_dir.clone(), req, prog);
+    }
+
+    // ------------------------------------------------------------ 版本浏览器
+
+    /// 全屏覆盖层：按加载器筛选、搜索、滚动，选中后安装。
+    fn version_browser(&mut self, ui: &mut egui::Ui, p: &egui::Painter, full: Rect) {
+        let ctx = ui.ctx().clone();
+        p.rect_filled(full, egui::CornerRadius::ZERO, theme::black(0.66));
+
+        let card = Rect::from_center_size(
+            full.center(),
+            Vec2::new(
+                (full.width() - 100.0).min(980.0),
+                (full.height() - 80.0).min(740.0),
+            ),
+        );
+
+        let shade = ui.interact(full, egui::Id::new("vb-shade"), Sense::click());
+        if shade.clicked() {
+            self.browser.open = false;
+            return;
+        }
+        // 吃掉卡片内的点击，避免穿透到遮罩
+        let _ = ui.interact(card, egui::Id::new("vb-card"), Sense::click());
+
+        // 卡片本身是半透明玻璃，底下先垫一层实心暗底，否则后面的页面会透上来
+        p.rect_filled(card, theme::RADIUS_LG, theme::black(0.82));
+        glass::glass(p, card, theme::RADIUS_LG, Some(card.center()));
+        let inner = card.shrink2(Vec2::new(28.0, 22.0));
+
+        p.text(
+            inner.left_top(),
+            Align2::LEFT_TOP,
+            "添加版本",
+            FontId::proportional(21.0),
+            theme::TEXT,
+        );
+        p.text(
+            Pos2::new(inner.left(), inner.top() + 28.0),
+            Align2::LEFT_TOP,
+            "原版全版本（含快照与远古版）与五种加载器",
+            FontId::proportional(11.5),
+            theme::TEXT_DIM,
+        );
+
+        let close = Rect::from_min_size(
+            Pos2::new(inner.right() - 30.0, inner.top() - 2.0),
+            Vec2::splat(30.0),
+        );
+        if ghost_button(ui, p, close, "✕", "vb-close") {
+            self.browser.open = false;
+            return;
+        }
+
+        // 加载器筛选
+        let ty = inner.top() + 54.0;
+        let mut tx = inner.left();
+        for loader in download::Loader::ALL {
+            let w = 82.0;
+            let r = Rect::from_min_size(Pos2::new(tx, ty), Vec2::new(w, 30.0));
+            let active = self.browser.tab == loader;
+            let resp = ui.interact(r, egui::Id::new(("vb-tab", loader.label())), Sense::click());
+            let fill = if active {
+                theme::fade(theme::ACCENT, 0.24)
+            } else if resp.hovered() {
+                theme::white(0.07)
+            } else {
+                theme::white(0.03)
+            };
+            p.rect_filled(r, theme::md(), fill);
+            p.text(
+                r.center(),
+                Align2::CENTER_CENTER,
+                loader.label(),
+                FontId::proportional(12.0),
+                if active { theme::TEXT } else { theme::TEXT_DIM },
+            );
+            if resp.clicked() && !active {
+                self.browser.tab = loader;
+                self.browser.picked.clear();
+                self.browser.loaders.clear();
+                self.browser.loaders_rx = None;
+                self.browser.error.clear();
+                self.browser.scroll = 0.0;
+            }
+            tx += w + 7.0;
+        }
+
+        // 搜索
+        let search = Rect::from_min_size(
+            Pos2::new(tx + 10.0, ty),
+            Vec2::new((inner.right() - tx - 10.0).max(120.0), 30.0),
+        );
+        p.rect_filled(search, theme::md(), theme::white(0.05));
+        ui.put(
+            search.shrink2(Vec2::new(10.0, 4.0)),
+            egui::TextEdit::singleline(&mut self.browser.query)
+                .hint_text("搜索版本号")
+                .frame(egui::Frame::NONE)
+                .text_color(theme::TEXT),
+        );
+
+        // 过滤
+        let q = self.browser.query.trim().to_lowercase();
+        let vanilla = self.browser.tab.is_vanilla();
+        let rows: Vec<download::VersionEntry> = self
+            .manifest
+            .iter()
+            .filter(|v| {
+                // 加载器只对正式版有对应构建
+                if !vanilla && v.kind != "release" {
+                    return false;
+                }
+                q.is_empty() || v.id.to_lowercase().contains(&q)
+            })
+            .map(|v| download::VersionEntry {
+                id: v.id.clone(),
+                kind: v.kind.clone(),
+                released: v.released.clone(),
+            })
+            .collect();
+
+        // 列表
+        let bar_h = 70.0;
+        let list_rect = Rect::from_min_max(
+            Pos2::new(inner.left(), ty + 46.0),
+            Pos2::new(inner.right(), inner.bottom() - bar_h),
+        );
+
+        if rows.is_empty() {
+            p.text(
+                list_rect.left_top(),
+                Align2::LEFT_TOP,
+                if self.manifest_error.is_empty() {
+                    "没有匹配的版本"
+                } else {
+                    "版本列表获取失败，检查网络后重试"
+                },
+                FontId::proportional(12.0),
+                theme::TEXT_FAINT,
+            );
+        }
+
+        let row_h = 44.0;
+        let max_scroll = (rows.len() as f32 * row_h - list_rect.height()).max(0.0);
+        if list_rect.contains(ctx.pointer_latest_pos().unwrap_or(Pos2::ZERO)) {
+            let dy = ctx.input(|i| i.smooth_scroll_delta.y);
+            if dy.abs() > 0.5 {
+                self.browser.scroll = (self.browser.scroll - dy).clamp(0.0, max_scroll);
+            }
+        }
+        self.browser.scroll = self.browser.scroll.clamp(0.0, max_scroll);
+
+        let clip = p.with_clip_rect(list_rect);
+        let mut clicked_row: Option<String> = None;
+        for (i, v) in rows.iter().enumerate() {
+            let y = list_rect.top() + i as f32 * row_h - self.browser.scroll;
+            let row = Rect::from_min_size(
+                Pos2::new(list_rect.left(), y),
+                Vec2::new(list_rect.width(), row_h - 3.0),
+            );
+            if row.bottom() < list_rect.top() {
+                continue;
+            }
+            if row.top() > list_rect.bottom() {
+                break;
+            }
+
+            let selected = self.browser.picked == v.id;
+            let resp = ui.interact(row, egui::Id::new(("vb-row", i)), Sense::click());
+            let fill = if selected {
+                theme::fade(theme::ACCENT, 0.26)
+            } else if resp.hovered() {
+                theme::white(0.09)
+            } else {
+                theme::white(0.035)
+            };
+            clip.rect_filled(row, theme::md(), fill);
+
+            clip.text(
+                Pos2::new(row.left() + 16.0, row.center().y),
+                Align2::LEFT_CENTER,
+                &v.id,
+                FontId::proportional(13.5),
+                theme::TEXT,
+            );
+            clip.text(
+                Pos2::new(row.left() + 168.0, row.center().y),
+                Align2::LEFT_CENTER,
+                v.kind_label(),
+                FontId::proportional(11.0),
+                theme::TEXT_FAINT,
+            );
+            clip.text(
+                Pos2::new(row.left() + 250.0, row.center().y),
+                Align2::LEFT_CENTER,
+                &v.released,
+                FontId::proportional(11.0),
+                theme::TEXT_FAINT,
+            );
+
+            let installed = self.versions.iter().any(|x| *x == v.id);
+            if installed {
+                clip.text(
+                    Pos2::new(row.right() - 16.0, row.center().y),
+                    Align2::RIGHT_CENTER,
+                    "已安装",
+                    FontId::proportional(11.0),
+                    theme::TEXT_FAINT,
+                );
+            }
+            if resp.clicked() {
+                clicked_row = Some(v.id.clone());
+            }
+        }
+
+        // 滚动条
+        if max_scroll > 0.0 {
+            let track = Rect::from_min_size(
+                Pos2::new(list_rect.right() - 4.0, list_rect.top()),
+                Vec2::new(3.0, list_rect.height()),
+            );
+            p.rect_filled(track, egui::CornerRadius::same(2), theme::white(0.06));
+            let h = (list_rect.height() / (rows.len() as f32 * row_h) * list_rect.height())
+                .max(24.0);
+            let t = self.browser.scroll / max_scroll;
+            let thumb = Rect::from_min_size(
+                Pos2::new(track.left(), track.top() + (track.height() - h) * t),
+                Vec2::new(3.0, h),
+            );
+            p.rect_filled(thumb, egui::CornerRadius::same(2), theme::fade(theme::ACCENT, 0.6));
+        }
+
+        // 选中某个 MC 版本后，加载器要异步查可用版本
+        if let Some(id) = clicked_row {
+            self.browser.picked = id.clone();
+            self.browser.error.clear();
+            if !vanilla {
+                let loader = self.browser.tab;
+                self.browser.loaders.clear();
+                self.browser.loader_idx = 0;
+                self.browser.loaders_for = format!("{}-{id}", loader.label());
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.browser.loaders_rx = Some(rx);
+                std::thread::spawn(move || {
+                    let _ = tx.send(
+                        download::loader_versions(loader, &id).map_err(|e| format!("{e:#}")),
+                    );
+                });
+            }
+        }
+
+        // 底部操作条
+        let bar = Rect::from_min_size(
+            Pos2::new(inner.left(), inner.bottom() - bar_h + 14.0),
+            Vec2::new(inner.width(), bar_h - 14.0),
+        );
+        p.rect_filled(bar, theme::md(), theme::white(0.035));
+
+        let picked = self.browser.picked.clone();
+        let mut info = if picked.is_empty() {
+            "先在列表里选一个版本".to_owned()
+        } else {
+            format!("已选 {picked}")
+        };
+
+        if !vanilla && !picked.is_empty() {
+            if let Some(e) = Some(self.browser.error.clone()).filter(|e| !e.is_empty()) {
+                info = e;
+            } else if self.browser.loaders.is_empty() {
+                info = format!("{info} · 正在查询 {} 版本…", self.browser.tab.label());
+            } else {
+                let idx = self.browser.loader_idx.min(self.browser.loaders.len() - 1);
+                let lv = &self.browser.loaders[idx];
+                info = format!("{info} · {} {lv}", self.browser.tab.label());
+
+                let left = Rect::from_min_size(
+                    Pos2::new(bar.left() + 250.0, bar.center().y - 13.0),
+                    Vec2::new(26.0, 26.0),
+                );
+                if ghost_button(ui, p, left, "◀", "vb-prev") && idx > 0 {
+                    self.browser.loader_idx = idx - 1;
+                }
+                let right = Rect::from_min_size(
+                    Pos2::new(bar.left() + 282.0, bar.center().y - 13.0),
+                    Vec2::new(26.0, 26.0),
+                );
+                if ghost_button(ui, p, right, "▶", "vb-next")
+                    && idx + 1 < self.browser.loaders.len()
+                {
+                    self.browser.loader_idx = idx + 1;
+                }
+            }
+        }
+
+        p.text(
+            Pos2::new(bar.left() + 16.0, bar.center().y),
+            Align2::LEFT_CENTER,
+            &info,
+            FontId::proportional(12.0),
+            theme::TEXT_DIM,
+        );
+
+        // 安装
+        let can_install = !picked.is_empty()
+            && (vanilla || !self.browser.loaders.is_empty())
+            && self.dl.is_none();
+        let install = Rect::from_min_size(
+            Pos2::new(bar.right() - 130.0, bar.center().y - 17.0),
+            Vec2::new(114.0, 34.0),
+        );
+        let resp = ui.interact(install, egui::Id::new("vb-install"), Sense::click());
+        let fill = if !can_install {
+            theme::white(0.06)
+        } else if resp.hovered() {
+            theme::ACCENT
+        } else {
+            theme::fade(theme::ACCENT, 0.9)
+        };
+        p.rect_filled(install, theme::md(), fill);
+        p.text(
+            install.center(),
+            Align2::CENTER_CENTER,
+            if self.dl.is_some() { "下载中…" } else { "安装" },
+            FontId::proportional(13.0),
+            if can_install { theme::TEXT } else { theme::TEXT_FAINT },
+        );
+
+        if resp.clicked() && can_install {
+            let loader_version = if vanilla {
+                None
+            } else {
+                let idx = self.browser.loader_idx.min(self.browser.loaders.len() - 1);
+                Some(self.browser.loaders[idx].clone())
+            };
+            self.start_download(download::InstallRequest {
+                mc: picked,
+                loader: self.browser.tab,
+                loader_version,
+            });
+            self.browser.open = false;
+        }
     }
 
     fn stop_game(&mut self) {
@@ -265,8 +771,8 @@ impl App {
             match rx.try_recv() {
                 Ok(Ok(session)) => {
                     self.login_error.clear();
-                    if let Some(name) = session.user.mc_name.clone() {
-                        self.cfg.name = name;
+                    if !session.game.name.is_empty() {
+                        self.cfg.name = session.game.name.clone();
                         save_config(&self.cfg);
                     }
                     account::save(&session);
@@ -274,7 +780,45 @@ impl App {
                     self.session = Some(session);
                 }
                 Ok(Err(e)) => self.login_error = e,
-                Err(_) => self.login_rx = Some(rx),
+                Err(std::sync::mpsc::TryRecvError::Empty) => self.login_rx = Some(rx),
+                Err(_) => self.login_error = "登录线程意外退出，请重试".to_owned(),
+            }
+        }
+
+        // 微软登录：用户码一出来就显示，之后一路报进度
+        if let Some(rx) = self.ms_rx.take() {
+            match rx.try_recv() {
+                Ok(microsoft::Event::Code(code)) => {
+                    self.ms_code = Some(code);
+                    self.ms_stage = "等待你在浏览器里完成授权…".to_owned();
+                    self.ms_rx = Some(rx);
+                }
+                Ok(microsoft::Event::Authorized) => {
+                    self.ms_stage = "已授权，正在换取游戏凭据…".to_owned();
+                    self.ms_rx = Some(rx);
+                }
+                Ok(microsoft::Event::Done(login)) => {
+                    let session = account::session_from_microsoft(*login);
+                    account::save(&session);
+                    self.cfg.name = session.game.name.clone();
+                    save_config(&self.cfg);
+                    self.status = format!("已登录：{}", session.game.name);
+                    self.session = Some(session);
+                    self.ms_code = None;
+                    self.ms_stage.clear();
+                    self.login_error.clear();
+                }
+                Ok(microsoft::Event::Failed(e)) => {
+                    self.login_error = e;
+                    self.ms_code = None;
+                    self.ms_stage.clear();
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => self.ms_rx = Some(rx),
+                Err(_) => {
+                    self.ms_rx = None;
+                    self.ms_code = None;
+                    self.ms_stage.clear();
+                }
             }
         }
 
@@ -297,16 +841,32 @@ impl App {
                 match prog.error() {
                     Some(e) => self.status = format!("下载失败：{e}"),
                     None => {
+                        // 加载器版本的目录名是拼出来的，以实际装出来的为准
+                        let installed = prog
+                            .installed()
+                            .unwrap_or_else(|| self.dl_version.clone());
                         self.versions = scan_versions(&self.game_dir);
-                        if self.versions.iter().any(|v| *v == self.dl_version) {
-                            self.version = self.dl_version.clone();
-                            self.cfg.version = self.dl_version.clone();
+                        if self.versions.iter().any(|v| *v == installed) {
+                            self.version = installed.clone();
+                            self.cfg.version = installed.clone();
                             save_config(&self.cfg);
                         }
-                        self.status = format!("{} 已就绪", self.dl_version);
+                        self.status = format!("{installed} 已就绪");
                     }
                 }
                 self.dl = None;
+            }
+        }
+
+        // 加载器版本列表：选中某个 MC 版本后异步拉
+        if let Some(rx) = self.browser.loaders_rx.take() {
+            match rx.try_recv() {
+                Ok(Ok(list)) => {
+                    self.browser.loaders = list;
+                    self.browser.loader_idx = 0;
+                }
+                Ok(Err(e)) => self.browser.error = e,
+                Err(_) => self.browser.loaders_rx = Some(rx),
             }
         }
     }
@@ -370,6 +930,8 @@ impl App {
             .unwrap_or(1.6);
         let t = ctx.input(|i| i.time);
         if t < wait {
+            // 等的时候也要保持出帧，否则界面静止下来时间戳就不再前进
+            ctx.request_repaint();
             return;
         }
         self.frames = 1;
@@ -381,6 +943,8 @@ impl App {
                 for px in img.pixels() {
                     buf.extend_from_slice(&px.to_array());
                 }
+                // GUI 子系统下 stderr 是无效句柄，println!/eprintln! 会 panic，
+                // 所以这里只写文件，不往控制台打。
                 if let Err(e) = image::save_buffer(
                     &path,
                     &buf,
@@ -388,11 +952,17 @@ impl App {
                     size[1] as u32,
                     image::ColorType::Rgba8,
                 ) {
-                    eprintln!("截图失败：{e}");
+                    let _ = std::fs::write(
+                        Path::new(&path).with_extension("error.txt"),
+                        format!("截图失败：{e}"),
+                    );
                 }
                 ctx2.send_viewport_cmd(egui::ViewportCommand::Close);
+                ctx2.request_repaint();
             }),
         ));
+        // 回调要下一帧才会被派发，这里必须主动要一帧，否则界面一静止就卡住不退出
+        ctx.request_repaint();
     }
 }
 
@@ -433,6 +1003,11 @@ impl eframe::App for App {
             Page::Account => self.account_page(ui, &painter, main),
             Page::Logs => self.logs_page(ui, &painter, main),
             Page::Settings => self.settings_page(ui, &painter, main),
+        }
+
+        // 版本浏览器盖在最上层
+        if self.browser.open {
+            self.version_browser(ui, &painter, full);
         }
 
         ctx.request_repaint_after(std::time::Duration::from_millis(16));
@@ -825,7 +1400,8 @@ impl App {
 
         let list_top = top + 78.0;
         let list_w = (rect.width() - pad * 2.0 - 26.0).min(560.0).max(360.0);
-        let list_h = (self.versions.len() as f32 * 74.0 + 24.0).min(240.0);
+        // 三个卡片的纵向空间是固定的，列表最多给三行，剩下的留给说明和下载
+        let list_h = (self.versions.len() as f32 * 62.0 + 20.0).min(206.0);
         let list = Rect::from_min_size(Pos2::new(x, list_top), Vec2::new(list_w, list_h));
         let cursor = ui.ctx().pointer_latest_pos();
         glass::glass(p, list, theme::RADIUS_LG, cursor);
@@ -833,8 +1409,8 @@ impl App {
         let inner = list.shrink(10.0);
         for (i, name) in self.versions.clone().iter().enumerate() {
             let row = Rect::from_min_size(
-                Pos2::new(inner.left(), inner.top() + i as f32 * 74.0),
-                Vec2::new(inner.width(), 70.0),
+                Pos2::new(inner.left(), inner.top() + i as f32 * 62.0),
+                Vec2::new(inner.width(), 58.0),
             );
             if row.bottom() > inner.bottom() {
                 break;
@@ -893,7 +1469,8 @@ impl App {
             }
         }
 
-        let notes_h = (294.0 - list_h - 16.0).max(160.0);
+        // 说明卡至少要放得下三行文字 + 底部两个按钮，否则文字会被按钮压住
+        let notes_h = (294.0 - list_h - 16.0).max(190.0);
         let notes = Rect::from_min_size(
             Pos2::new(x, list.bottom() + 16.0),
             Vec2::new(list_w, notes_h),
@@ -944,16 +1521,16 @@ impl App {
             }
         }
 
-        // 下载版本
+        // 添加版本
         let dl_top = notes.bottom() + 16.0;
-        let dl_h = (rect.bottom() - 24.0 - dl_top).clamp(120.0, 172.0);
+        let dl_h = (rect.bottom() - 24.0 - dl_top).clamp(110.0, 172.0);
         let dl_card = Rect::from_min_size(Pos2::new(x, dl_top), Vec2::new(list_w, dl_h));
         glass::glass(p, dl_card, theme::RADIUS_LG, cursor);
         let dc = dl_card.shrink2(Vec2::new(20.0, 16.0));
         p.text(
             dc.left_top(),
             Align2::LEFT_TOP,
-            "下载版本",
+            "添加版本",
             FontId::proportional(12.5),
             theme::TEXT_DIM,
         );
@@ -982,85 +1559,36 @@ impl App {
                 egui::CornerRadius::same(2),
                 theme::fade(theme::ACCENT, 0.85),
             );
-        }
-
-        let releases: Vec<(String, bool)> = self
-            .manifest
-            .iter()
-            .filter(|v| v.kind == "release")
-            .take(3)
-            .map(|v| {
-                (
-                    v.id.clone(),
-                    self.versions.iter().any(|x| *x == v.id),
-                )
-            })
-            .collect();
-
-        if releases.is_empty() {
             p.text(
-                Pos2::new(dc.left(), dc.top() + 30.0),
+                Pos2::new(dc.left(), dc.top() + 34.0),
                 Align2::LEFT_TOP,
-                if self.manifest_error.is_empty() {
-                    "正在获取版本列表…"
-                } else {
-                    "版本列表获取失败，检查网络后重试"
-                },
+                &self.dl_version,
+                FontId::proportional(11.5),
+                theme::TEXT,
+            );
+        } else {
+            p.text(
+                Pos2::new(dc.left(), dc.top() + 26.0),
+                Align2::LEFT_TOP,
+                "正式版、快照、远古版本，以及 Fabric / Quilt /",
                 FontId::proportional(11.5),
                 theme::TEXT_FAINT,
             );
-        }
-
-        let mut ry = dc.top() + 28.0;
-        for (id, installed) in releases {
-            if ry + 30.0 > dc.bottom() {
-                break;
-            }
-            let row = Rect::from_min_size(
-                Pos2::new(dc.left(), ry),
-                Vec2::new(dc.width(), 30.0),
-            );
             p.text(
-                Pos2::new(row.left(), row.center().y),
-                Align2::LEFT_CENTER,
-                &id,
-                FontId::proportional(12.5),
-                theme::TEXT,
+                Pos2::new(dc.left(), dc.top() + 44.0),
+                Align2::LEFT_TOP,
+                "Forge / NeoForge / LabyMod 五种加载器。",
+                FontId::proportional(11.5),
+                theme::TEXT_FAINT,
             );
-            let downloading = self.dl.is_some() && self.dl_version == id;
-            if downloading {
-                let prog = self.dl.clone().unwrap();
-                let (done, total) = prog.counts();
-                let ratio = if total > 0 {
-                    done as f32 / total as f32
-                } else {
-                    0.0
-                };
-                p.text(
-                    Pos2::new(row.right(), row.center().y),
-                    Align2::RIGHT_CENTER,
-                    format!("{:.0}%", ratio * 100.0),
-                    FontId::proportional(11.0),
-                    theme::ACCENT,
-                );
-            } else if installed {
-                p.text(
-                    Pos2::new(row.right(), row.center().y),
-                    Align2::RIGHT_CENTER,
-                    "已安装",
-                    FontId::proportional(11.0),
-                    theme::TEXT_FAINT,
-                );
-            } else {
-                let btn = Rect::from_min_size(
-                    Pos2::new(row.right() - 64.0, row.center().y - 14.0),
-                    Vec2::new(64.0, 28.0),
-                );
-                if ghost_button(ui, p, btn, "下载", &format!("dl-{id}")) {
-                    self.start_download(&id);
-                }
+            let open = Rect::from_min_size(
+                Pos2::new(dc.left(), dc.bottom() - 40.0),
+                Vec2::new(dc.width(), 40.0),
+            );
+            if ghost_button(ui, p, open, "打开版本库", "open-browser") {
+                self.browser.open = true;
+                self.browser.error.clear();
             }
-            ry += 34.0;
         }
 
         // 详情
@@ -1141,182 +1669,442 @@ impl App {
         p.text(
             Pos2::new(x, top + 40.0),
             Align2::LEFT_TOP,
-            "CCL 账号用于昵称与社区功能，游戏仍是离线启动",
+            "登录后游戏内直接是正版身份，不再只显示离线名字",
             FontId::proportional(12.0),
             theme::TEXT_DIM,
         );
 
+        // ── tab ────────────────────────────────────────────────────────
+        let tab_y = top + 74.0;
+        let tabs = [
+            (AccountTab::Ccl, "CCL 账号", "acc-tab-ccl"),
+            (AccountTab::Microsoft, "微软账号", "acc-tab-ms"),
+        ];
+        let mut tx = x;
+        for (tab, label, id) in tabs {
+            let w = if label.len() > 5 { 104.0 } else { 88.0 };
+            let r = Rect::from_min_size(Pos2::new(tx, tab_y), Vec2::new(w, 34.0));
+            let resp = ui.interact(r, egui::Id::new(id), Sense::click());
+            let active = self.account_tab == tab;
+            p.rect_filled(
+                r,
+                theme::RADIUS_SM,
+                if active {
+                    theme::fade(theme::ACCENT, 0.20)
+                } else if resp.hovered() {
+                    theme::white(0.07)
+                } else {
+                    theme::white(0.04)
+                },
+            );
+            if active {
+                p.rect_stroke(
+                    r,
+                    theme::RADIUS_SM,
+                    Stroke::new(1.0, theme::fade(theme::ACCENT, 0.55)),
+                    StrokeKind::Inside,
+                );
+            }
+            p.text(
+                r.center(),
+                Align2::CENTER_CENTER,
+                label,
+                FontId::proportional(12.5),
+                if active { theme::TEXT } else { theme::TEXT_DIM },
+            );
+            if resp.clicked() {
+                self.account_tab = tab;
+                self.login_error.clear();
+            }
+            tx = r.right() + 8.0;
+        }
+
         let cursor = ui.ctx().pointer_latest_pos();
-        let card = Rect::from_min_size(Pos2::new(x, top + 78.0), Vec2::new(460.0, 342.0));
+        let card = Rect::from_min_size(Pos2::new(x, tab_y + 48.0), Vec2::new(470.0, 332.0));
         glass::glass(p, card, theme::RADIUS_LG, cursor);
         let inner = card.shrink(28.0);
 
-        let session = self.session.clone();
-        match session {
-            Some(session) => {
-                let avatar = Pos2::new(inner.left() + 26.0, inner.top() + 26.0);
-                p.circle_filled(avatar, 22.0, theme::fade(theme::ACCENT, 0.18));
-                p.circle_stroke(avatar, 22.0, Stroke::new(1.0, theme::fade(theme::ACCENT, 0.45)));
-                let initial = session
-                    .user
-                    .nickname
-                    .chars()
-                    .next()
-                    .map(|c| c.to_uppercase().to_string())
-                    .unwrap_or_else(|| "C".to_owned());
-                p.text(
-                    avatar,
-                    Align2::CENTER_CENTER,
-                    initial,
-                    FontId::proportional(17.0),
-                    theme::TEXT,
-                );
+        // 当前 tab 对应的账号已登录时才显示资料卡；
+        // 用微软账号登录后切到 CCL tab，应该看到的是登录表单而不是同一张卡
+        let tab_session = self
+            .session
+            .clone()
+            .filter(|s| (s.kind == account::Kind::Ccl) == (self.account_tab == AccountTab::Ccl));
+        if let Some(session) = tab_session {
+            let microsoft = session.kind == account::Kind::Microsoft;
+            let avatar = Pos2::new(inner.left() + 26.0, inner.top() + 26.0);
+            p.circle_filled(avatar, 22.0, theme::fade(theme::ACCENT, 0.18));
+            p.circle_stroke(avatar, 22.0, Stroke::new(1.0, theme::fade(theme::ACCENT, 0.45)));
+            let initial = session
+                .game
+                .name
+                .chars()
+                .next()
+                .or_else(|| session.user.nickname.chars().next())
+                .map(|c| c.to_uppercase().to_string())
+                .unwrap_or_else(|| "C".to_owned());
+            p.text(
+                avatar,
+                Align2::CENTER_CENTER,
+                initial,
+                FontId::proportional(17.0),
+                theme::TEXT,
+            );
 
+            let title = if session.game.name.is_empty() {
+                session.user.nickname.clone()
+            } else {
+                session.game.name.clone()
+            };
+            p.text(
+                Pos2::new(avatar.x + 36.0, avatar.y - 16.0),
+                Align2::LEFT_CENTER,
+                &title,
+                FontId::proportional(17.0),
+                theme::TEXT,
+            );
+            p.text(
+                Pos2::new(avatar.x + 36.0, avatar.y + 6.0),
+                Align2::LEFT_CENTER,
+                if microsoft {
+                    "微软账号".to_owned()
+                } else {
+                    format!("@{}", session.user.username)
+                },
+                FontId::proportional(11.5),
+                theme::TEXT_FAINT,
+            );
+
+            glass::hairline(
+                p,
+                Pos2::new(inner.left(), inner.top() + 76.0),
+                Pos2::new(inner.right(), inner.top() + 76.0),
+            );
+
+            let rows = [
+                ("认证方式", if microsoft { "微软 Xbox Live" } else { "CCL 登录服" }.to_owned()),
+                (
+                    "游戏内名字",
+                    if session.game.name.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        session.game.name.clone()
+                    },
+                ),
+                (
+                    "UUID",
+                    if session.game.uuid.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        session.game.uuid.clone()
+                    },
+                ),
+                (
+                    "状态",
+                    if session.game.is_live() {
+                        "已就绪，可直接进游戏".to_owned()
+                    } else {
+                        "缺游戏凭据，请重新登录".to_owned()
+                    },
+                ),
+            ];
+            let mut ry = inner.top() + 94.0;
+            for (k, v) in rows {
                 p.text(
-                    Pos2::new(avatar.x + 36.0, avatar.y - 16.0),
-                    Align2::LEFT_CENTER,
-                    &session.user.nickname,
-                    FontId::proportional(17.0),
-                    theme::TEXT,
-                );
-                p.text(
-                    Pos2::new(avatar.x + 36.0, avatar.y + 6.0),
-                    Align2::LEFT_CENTER,
-                    format!("@{}", session.user.username),
+                    Pos2::new(inner.left(), ry),
+                    Align2::LEFT_TOP,
+                    k,
                     FontId::proportional(11.5),
-                    theme::TEXT_FAINT,
+                    theme::TEXT_DIM,
                 );
-
-                glass::hairline(
-                    p,
-                    Pos2::new(inner.left(), inner.top() + 76.0),
-                    Pos2::new(inner.right(), inner.top() + 76.0),
-                );
-
-                let rows = [
-                    ("邮箱", session.user.email.clone()),
-                    (
-                        "绑定角色",
-                        session.user.mc_name.clone().unwrap_or_else(|| "未绑定".to_owned()),
-                    ),
-                    ("登录状态", "已登录".to_owned()),
-                ];
-                let mut ry = inner.top() + 94.0;
-                for (k, v) in rows {
-                    p.text(
-                        Pos2::new(inner.left(), ry),
-                        Align2::LEFT_TOP,
-                        k,
-                        FontId::proportional(11.5),
-                        theme::TEXT_DIM,
-                    );
-                    p.text(
-                        Pos2::new(inner.right(), ry),
-                        Align2::RIGHT_TOP,
-                        v,
-                        FontId::proportional(11.5),
-                        theme::TEXT,
-                    );
-                    ry += 30.0;
-                }
-
-                let logout = Rect::from_min_size(
-                    Pos2::new(inner.left(), inner.bottom() - 38.0),
-                    Vec2::new(104.0, 38.0),
-                );
-                if ghost_button(ui, p, logout, "退出登录", "acc-logout") {
-                    account::clear();
-                    self.session = None;
-                    self.status = "已退出账号".to_owned();
-                }
-                let web = Rect::from_min_size(
-                    Pos2::new(logout.right() + 10.0, inner.bottom() - 38.0),
-                    Vec2::new(124.0, 38.0),
-                );
-                if ghost_button(ui, p, web, "个人主页", "acc-web") {
-                    let _ = std::process::Command::new("explorer")
-                        .arg("https://zh.ccl.caiwenjun.top")
-                        .spawn();
-                }
-            }
-            None => {
                 p.text(
-                    inner.left_top(),
-                    Align2::LEFT_TOP,
-                    "登录 CCL 账号",
-                    FontId::proportional(15.0),
+                    Pos2::new(inner.right(), ry),
+                    Align2::RIGHT_TOP,
+                    v,
+                    FontId::proportional(11.5),
                     theme::TEXT,
                 );
-
-                let mut y = inner.top() + 34.0;
-                y = labeled_input(
-                    ui,
-                    p,
-                    inner.left(),
-                    y,
-                    inner.width(),
-                    "用户名或邮箱",
-                    &mut self.login_name,
-                    "acc-name",
-                    false,
-                );
-                y = labeled_input(
-                    ui,
-                    p,
-                    inner.left(),
-                    y,
-                    inner.width(),
-                    "密码",
-                    &mut self.login_pass,
-                    "acc-pass",
-                    true,
-                );
-
-                let btn = Rect::from_min_size(
-                    Pos2::new(inner.left(), y + 6.0),
-                    Vec2::new(inner.width(), 44.0),
-                );
-                let busy = self.login_rx.is_some();
-                let ready = !busy
-                    && !self.login_name.trim().is_empty()
-                    && !self.login_pass.is_empty();
-                if primary_button(
-                    ui,
-                    p,
-                    btn,
-                    if busy { "登录中…" } else { "登录" },
-                    ready,
-                    "acc-login",
-                ) {
-                    self.login_error.clear();
-                    self.login_rx = Some(account::login_async(
-                        self.login_name.trim().to_owned(),
-                        self.login_pass.clone(),
-                    ));
-                }
-
-                let mut note_y = btn.bottom() + 14.0;
-                if !self.login_error.is_empty() {
-                    p.text(
-                        Pos2::new(inner.left(), note_y),
-                        Align2::LEFT_TOP,
-                        &self.login_error,
-                        FontId::proportional(11.5),
-                        theme::WARN,
-                    );
-                    note_y += 20.0;
-                }
-                p.text(
-                    Pos2::new(inner.left(), note_y),
-                    Align2::LEFT_TOP,
-                    "没有账号？在 zh.ccl.caiwenjun.top 注册",
-                    FontId::proportional(11.0),
-                    theme::TEXT_FAINT,
-                );
+                ry += 28.0;
             }
+
+            let logout = Rect::from_min_size(
+                Pos2::new(inner.left(), inner.bottom() - 38.0),
+                Vec2::new(104.0, 38.0),
+            );
+            if ghost_button(ui, p, logout, "退出登录", "acc-logout") {
+                account::clear();
+                self.session = None;
+                self.status = "已退出账号".to_owned();
+            }
+            let web = Rect::from_min_size(
+                Pos2::new(logout.right() + 10.0, inner.bottom() - 38.0),
+                Vec2::new(124.0, 38.0),
+            );
+            let web_label = if microsoft { "账号管理" } else { "个人主页" };
+            if ghost_button(ui, p, web, web_label, "acc-web") {
+                let url = if microsoft {
+                    "https://www.xbox.com/play"
+                } else {
+                    "https://zh.ccl.caiwenjun.top"
+                };
+                let _ = std::process::Command::new("explorer").arg(url).spawn();
+            }
+            return;
+        }
+
+        match self.account_tab {
+            AccountTab::Ccl => self.ccl_login_form(ui, p, inner),
+            AccountTab::Microsoft => self.microsoft_login_form(ui, p, inner),
         }
     }
 
+    /// CCL 账号：网页端凭据 + 游戏内 yggdrasil 凭据一次拿齐。
+    fn ccl_login_form(&mut self, ui: &mut egui::Ui, p: &egui::Painter, inner: Rect) {
+        p.text(
+            inner.left_top(),
+            Align2::LEFT_TOP,
+            "登录 CCL 账号",
+            FontId::proportional(15.0),
+            theme::TEXT,
+        );
+
+        let mut y = inner.top() + 30.0;
+        y = labeled_input(
+            ui,
+            p,
+            inner.left(),
+            y,
+            inner.width(),
+            "用户名或邮箱",
+            &mut self.login_name,
+            "acc-name",
+            false,
+        );
+        y = labeled_input(
+            ui,
+            p,
+            inner.left(),
+            y,
+            inner.width(),
+            "密码",
+            &mut self.login_pass,
+            "acc-pass",
+            true,
+        );
+
+        // 动态码很窄，和登录按钮并排放，省一行高度
+        p.text(
+            Pos2::new(inner.left(), y),
+            Align2::LEFT_TOP,
+            "动态码（开了两步验证才填）",
+            FontId::proportional(11.5),
+            theme::TEXT_FAINT,
+        );
+        let code_rect =
+            Rect::from_min_size(Pos2::new(inner.left(), y + 18.0), Vec2::new(120.0, 38.0));
+        input_box(ui, p, code_rect, &mut self.login_code, "acc-code", false);
+
+        let btn = Rect::from_min_size(
+            Pos2::new(code_rect.right() + 10.0, y + 18.0),
+            Vec2::new(inner.right() - code_rect.right() - 10.0, 38.0),
+        );
+        let busy = self.login_rx.is_some();
+        let ready =
+            !busy && !self.login_name.trim().is_empty() && !self.login_pass.is_empty();
+        if primary_button(
+            ui,
+            p,
+            btn,
+            if busy { "登录中…" } else { "登录" },
+            ready,
+            "acc-login",
+        ) {
+            self.login_error.clear();
+            self.login_rx = Some(account::login_ccl_async(
+                self.login_name.trim().to_owned(),
+                self.login_pass.clone(),
+                self.login_code.trim().to_owned(),
+            ));
+        }
+
+        let mut note_y = code_rect.bottom() + 14.0;
+        if !self.login_error.is_empty() {
+            p.text(
+                Pos2::new(inner.left(), note_y),
+                Align2::LEFT_TOP,
+                &self.login_error,
+                FontId::proportional(11.5),
+                theme::WARN,
+            );
+            note_y += 20.0;
+        }
+        p.text(
+            Pos2::new(inner.left(), note_y),
+            Align2::LEFT_TOP,
+            "没有账号？在 zh.ccl.caiwenjun.top 注册",
+            FontId::proportional(11.0),
+            theme::TEXT_FAINT,
+        );
+    }
+
+    /// 微软账号：device code，用户去浏览器输码，这边轮询。
+    fn microsoft_login_form(&mut self, ui: &mut egui::Ui, p: &egui::Painter, inner: Rect) {
+        p.text(
+            inner.left_top(),
+            Align2::LEFT_TOP,
+            "登录微软账号",
+            FontId::proportional(15.0),
+            theme::TEXT,
+        );
+
+        let Some(code) = self.ms_code.clone() else {
+            let mut y = inner.top() + 34.0;
+            for line in [
+                "用正版 Microsoft 账号登录，进游戏就是正版身份，",
+                "支持正版服务器和皮肤。启动器不会保存你的密码。",
+            ] {
+                p.text(
+                    Pos2::new(inner.left(), y),
+                    Align2::LEFT_TOP,
+                    line,
+                    FontId::proportional(11.5),
+                    theme::TEXT_DIM,
+                );
+                y += 20.0;
+            }
+
+            let btn = Rect::from_min_size(
+                Pos2::new(inner.left(), y + 14.0),
+                Vec2::new(inner.width(), 44.0),
+            );
+            let busy = self.ms_rx.is_some();
+            if primary_button(
+                ui,
+                p,
+                btn,
+                if busy { "正在申请登录码…" } else { "使用微软账号登录" },
+                !busy,
+                "acc-ms-start",
+            ) {
+                self.login_error.clear();
+                self.ms_stage = "正在申请登录码…".to_owned();
+                self.ms_cancel = Arc::new(AtomicBool::new(false));
+                self.ms_rx = Some(account::login_microsoft_async(self.ms_cancel.clone()));
+            }
+
+            let mut note_y = btn.bottom() + 14.0;
+            if !self.login_error.is_empty() {
+                p.text(
+                    Pos2::new(inner.left(), note_y),
+                    Align2::LEFT_TOP,
+                    &self.login_error,
+                    FontId::proportional(11.5),
+                    theme::WARN,
+                );
+                note_y += 20.0;
+            }
+            if !self.ms_stage.is_empty() && self.ms_rx.is_some() {
+                p.text(
+                    Pos2::new(inner.left(), note_y),
+                    Align2::LEFT_TOP,
+                    &self.ms_stage,
+                    FontId::proportional(11.5),
+                    theme::TEXT_DIM,
+                );
+            }
+            p.text(
+                Pos2::new(inner.left(), inner.bottom() - 18.0),
+                Align2::LEFT_TOP,
+                "需要一个已购买 Minecraft 的微软账号",
+                FontId::proportional(11.0),
+                theme::TEXT_FAINT,
+            );
+            return;
+        };
+
+        p.text(
+            Pos2::new(inner.left(), inner.top() + 26.0),
+            Align2::LEFT_TOP,
+            "在浏览器打开下面的网址，输入这个代码：",
+            FontId::proportional(11.5),
+            theme::TEXT_DIM,
+        );
+
+        // 代码块：等宽 + 字距，读起来不容易错位
+        let box_rect = Rect::from_min_size(
+            Pos2::new(inner.left(), inner.top() + 52.0),
+            Vec2::new(inner.width(), 62.0),
+        );
+        glass::well(p, box_rect, theme::RADIUS_SM, false);
+        p.text(
+            box_rect.center(),
+            Align2::CENTER_CENTER,
+            code.user_code
+                .chars()
+                .map(|c| c.to_string())
+                .collect::<Vec<_>>()
+                .join(" "),
+            FontId::monospace(24.0),
+            theme::TEXT,
+        );
+
+        p.text(
+            Pos2::new(inner.left(), box_rect.bottom() + 12.0),
+            Align2::LEFT_TOP,
+            format!("网址：{}", code.verification_uri),
+            FontId::proportional(11.5),
+            theme::TEXT_DIM,
+        );
+
+        let row_y = box_rect.bottom() + 38.0;
+        let copy = Rect::from_min_size(Pos2::new(inner.left(), row_y), Vec2::new(104.0, 38.0));
+        if ghost_button(ui, p, copy, "复制代码", "acc-ms-copy") {
+            ui.ctx().copy_text(code.user_code.clone());
+            self.status = "登录码已复制".to_owned();
+        }
+        let open = Rect::from_min_size(
+            Pos2::new(copy.right() + 10.0, row_y),
+            Vec2::new(124.0, 38.0),
+        );
+        if ghost_button(ui, p, open, "打开页面", "acc-ms-open") {
+            microsoft::open_browser(&code.verification_uri);
+        }
+        let cancel = Rect::from_min_size(
+            Pos2::new(open.right() + 10.0, row_y),
+            Vec2::new(96.0, 38.0),
+        );
+        if ghost_button(ui, p, cancel, "取消", "acc-ms-cancel") {
+            account::cancel(&self.ms_cancel);
+            self.ms_rx = None;
+            self.ms_code = None;
+            self.ms_stage.clear();
+            self.status = "已取消微软登录".to_owned();
+        }
+
+        let mut note_y = row_y + 50.0;
+        let note = if self.ms_stage.is_empty() {
+            "等待你在浏览器里完成授权…"
+        } else {
+            &self.ms_stage
+        };
+        p.text(
+            Pos2::new(inner.left(), note_y),
+            Align2::LEFT_TOP,
+            note,
+            FontId::proportional(11.5),
+            theme::TEXT_DIM,
+        );
+        note_y += 20.0;
+        if !self.login_error.is_empty() {
+            p.text(
+                Pos2::new(inner.left(), note_y),
+                Align2::LEFT_TOP,
+                &self.login_error,
+                FontId::proportional(11.5),
+                theme::WARN,
+            );
+        }
+    }
     // ------------------------------------------------------------ 日志
 
     fn logs_page(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect) {

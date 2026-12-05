@@ -52,13 +52,18 @@ launcher/
 
 ## 功能
 
-- **启动游戏**：直接拉起官方客户端，进主菜单（离线登录，不需要账号）。
+- **启动游戏**：直接拉起官方客户端；登录了账号就是正版身份，没登录则离线启动。
 - **进入服务器**：带 `--quickPlayMultiplayer` 启动，跳过菜单直接进服。
 - **版本管理**：列出本地已装版本；从官方清单里下载其它版本（客户端 / 库 / 资源，八路并发）。
 - **每版独立存档**：游戏目录是 `game/instances/<版本>/`，存档、选项、日志、mods 互不干扰；
   第一次建实例时会把根目录原有的 `saves`、`options.txt` 复制过来。
 - **Java 自检**：启动器自带 runtime → 系统 PATH → 常见安装目录，逐层找；都没有就在设置页一键下载。
-- **CCL 账号**：登录 zh.ccl.caiwenjun.top，取昵称与绑定角色；不参与游戏登录。
+- **账号登录**：两种都支持，登录后进游戏用的是真凭据，不是离线名字。
+  - **CCL 账号**：网页端凭据 + 游戏内 yggdrasil 凭据一次拿齐，启动时自动下载并挂上
+    `authlib-injector`，游戏认自家登录服，皮肤和 UUID 都跟网页端一致。
+  - **微软账号**：device code 授权（浏览器输 8 位码，不碰密码），再换
+    Xbox Live → XSTS → Minecraft 凭据，`--userType msl` 由官方验证，可进正版服。
+  - 微软的 refresh token 会存下来，24 小时过期后自动续期，不用每次重登。
 - **日志**：实时显示客户端 stdout/stderr，方便排查启动失败。
 - **设置**：玩家名、服务器地址、内存、游戏目录、Java 运行时。
 
@@ -71,9 +76,11 @@ launcher/
   清单先试 BMCLAPI 再退回 Mojang：国内直连 launchermeta 经常超时，而且走镜像时
   清单里的库和资源地址也是镜像，后续下载一起快。镜像偶发返回 200 空 body，所以按长度判断。
 - `src/java.rs`：Java 探测与下载。下载源顺序是清华 Adoptium 镜像 → gh-proxy → 直连。
-- `src/http.rs`：直接调用系统自带 `curl`，不引 TLS 依赖。Windows 上带 `--ssl-no-revoke`：
-  schannel 的证书吊销检查在受限网络下会直接报错，跳过它不影响加密。
-- `src/account.rs`：CCL 账号登录与会话保存。
+- `src/http.rs`：进程内 `ureq` + rustls，不再每次下载都起一个 `curl.exe`。大文件按
+  `Range` 切八段并发，段文件留着可续传；下载前先问服务器要真实长度（清单里的 `size`
+  可能是旧的，按它切段会把 jar 中央目录切掉）。`CCL_PROXY=http://127.0.0.1:7897` 走代理。
+- `src/account.rs`：CCL 账号登录（网页端 + yggdrasil）、会话保存、authlib-injector 下载。
+- `src/microsoft.rs`：微软账号 device code 授权与 XBL / XSTS / Minecraft 三层换票。
 - `src/glass.rs`：液态玻璃的绘制原语（渐变、柔光、噪点、描边高光）。
 - `assets/backdrop.jpg`：启动器主视觉，运行时按 cover 裁切铺满窗口。
 - `build.rs`：Windows 下把 `assets/icon.ico` 和版本信息嵌进 exe；找不到 `rc.exe` 时只告警，

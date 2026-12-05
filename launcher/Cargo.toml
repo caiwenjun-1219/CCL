@@ -15,6 +15,10 @@ eframe = { version = "0.38", default-features = false, features = ["wgpu", "defa
 egui = "0.38"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 raw-window-handle = "0.6"
+# HTTP 走进程内实现，不再并发起一堆 curl.exe
+ureq = { version = "2", features = ["tls", "gzip"] }
+# 1.12 及更早的版本要把 natives jar 解压到目录里，现代版本不需要
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
