@@ -1,10 +1,15 @@
 # CCL · Cwj Craft Launcher
 
-Minecraft 启动器，桌面端基于 **Electron + Vue（XMCL 内核）**，Windows / macOS / Linux 三端同源。
+Minecraft 启动器，两条产品线：
+
+- **桌面端（主线）**：基于 **Electron + Vue（XMCL 内核）**，Windows / macOS / Linux 三端同源，另有 Android 版。功能齐全 —— 实例管理、模组双源、联机大厅、账号中心都在这里。
+- **自研版**：`launcher/` 目录下从零用 **Rust + egui** 写的轻量启动器，单文件免安装（约 10 MB），只做「启动」和「补文件」，游戏本体仍是官方客户端。目前只有 Windows x64，功能比主线精简。
 
 > 早期用 Tauri 2 + React 写的 1.0.x 版本（PCL2 / HMCL / 原版三套界面）已于 2026-11-27 从 `main` 移除，源码可在该日期之前的提交里找回；安装包仍保留在 Releases。
 
 ## 下载
+
+### 桌面端（主线）
 
 | 平台 | 文件 |
 |---|---|
@@ -12,6 +17,15 @@ Minecraft 启动器，桌面端基于 **Electron + Vue（XMCL 内核）**，Wind
 | macOS Intel | `ccl-<版本>-x64.dmg` |
 | macOS Apple Silicon | `ccl-<版本>-arm64.dmg` |
 | Linux x64 / arm64 | `ccl-<版本>-x64.AppImage`、`ccl-<版本>-arm64.AppImage`（或对应 `tar.xz`） |
+| Android arm64 / x86_64 | `CCL-<版本>-android-arm64.apk`、`CCL-<版本>-android-x86_64.apk`（在 [CCL-Android](https://github.com/caiwenjun-1219/CCL-Android/releases) 仓库） |
+
+### 自研版
+
+| 平台 | 文件 |
+|---|---|
+| Windows x64 | `CCL-Launcher-<版本>-win-x64.exe`（免安装，双击即用） |
+
+自研版的发布标签是 `launcher-v*`，和主线的 `v*` 分开：<https://github.com/caiwenjun-1219/CCL/releases?q=launcher>
 
 - Releases：<https://github.com/caiwenjun-1219/CCL/releases>
 - 官网：<https://ccl.caiwenjun.top>
@@ -38,9 +52,10 @@ CCL/
 │   ├── xmcl-electron-app/      # 主进程 / 打包脚本（build.ts + electron-builder）
 │   ├── xmcl-runtime/           # 启动器运行时（账户、实例、启动）
 │   └── packages/               # @xmcl/* 底层库（user / install / modrinth…）
+├── launcher/                   # 自研版启动器（Rust + egui，单 exe，约 3600 行）
 ├── website/                    # 官网静态站（Python 生成 + wrangler 部署）
 ├── cloud-worker/               # 早期 Tauri 版的云控后端（Cloudflare Worker，现网仍在跑）
-└── .github/workflows/          # desktop-linux / desktop-mac / desktop-win 三端构建
+└── .github/workflows/          # desktop-linux / desktop-mac / desktop-win / launcher-windows
 ```
 
 ## 构建
@@ -70,6 +85,23 @@ git tag v2.1.2 && git push origin v2.1.2
 
 也可以手动 `workflow_dispatch`，填 `ref` 与 `release_tag` 只跑单端。顺序上先建好 Release（草稿即可）再推 tag，否则 `gh release upload` 找不到目标。
 
+### 自研版
+
+前置：Rust 1.8x+ 和 MSVC 工具链（`winres` 需要 `rc.exe`，VS BuildTools 自带）。
+
+```bash
+cd launcher
+cargo build --release            # 产物 launcher/target/release/ccl-launcher.exe
+```
+
+发布：推 `launcher-v*` 标签，`launcher-windows` 流水线自动出 Windows 包并挂到 Release。
+
+```bash
+git tag launcher-v0.1.0 && git push origin launcher-v0.1.0
+```
+
+注意前缀不能省 —— 直接用 `v0.1.0` 会和桌面端主线版本号撞车。
+
 ## 官网
 
 ```bash
@@ -85,6 +117,10 @@ npx wrangler deploy
 - macOS：`~/Library/Application Support/CCL`
 - Linux：`~/.config/CCL`
 
+自研版额外用 `launcher.cfg`（玩家名、内存、Java 路径等）和 `account.json`（账号会话），也在同一目录；游戏本体和存档放在 exe 旁边的 `game/`。
+
 ## 许可
 
 `desktop/` 源自 [XMCL](https://github.com/Voxelum/x-minecraft-launcher)（MIT），CCL 的改动同样以 MIT 发布；随包分发的 Campfire 为 GPL-3.0。
+
+`launcher/` 是独立编写的原创代码，不包含 XMCL 的任何部分，同样以 MIT 发布。

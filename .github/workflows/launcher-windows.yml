@@ -1,0 +1,64 @@
+name: launcher-windows
+
+# 自研版启动器（Rust + egui）单独出包。
+# 标签用 launcher-v* 前缀，和桌面端的 v* 分开，互不触发。
+on:
+  push:
+    tags: ['launcher-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher -> target
+          key: launcher-windows-x64
+
+      # winres 需要 rc.exe，windows-latest 自带 VS 2022 + Windows SDK。
+      - name: 构建
+        working-directory: launcher
+        run: cargo build --release --locked
+
+      - name: 打包并算校验值
+        working-directory: launcher
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"').Matches[0].Groups[1].Value
+          $base = "CCL-Launcher-$version-win-x64"
+          $exe = "target/release/ccl-launcher.exe"
+          if (-not (Test-Path $exe)) { throw "没找到构建产物 $exe" }
+
+          Copy-Item $exe "$base.exe"
+          Compress-Archive -Path $exe -DestinationPath "$base.zip" -CompressionLevel Optimal
+
+          foreach ($f in @("$base.exe", "$base.zip")) {
+            $hash = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
+            "$hash  $f" | Out-File -FilePath "$f.sha256" -Encoding ascii -NoNewline
+          }
+
+          Get-ChildItem "$base.*" | Select-Object Name, Length | Format-Table
+
+      - name: 上传到 Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: CCL 自研版 ${{ github.ref_name }}
+          files: |
+            launcher/CCL-Launcher-*.exe
+            launcher/CCL-Launcher-*.zip
+            launcher/CCL-Launcher-*.sha256
+          generate_release_notes: true
+          fail_on_unmatched_files: true

@@ -1,0 +1,12 @@
+# 构建产物
+/target
+
+# 游戏本体、库、资源、存档（几百 MB，不入库）
+/game
+
+# Java 运行时
+/runtime
+
+# 截图与临时文件
+*.png
+!assets/*.png
