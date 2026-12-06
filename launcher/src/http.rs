@@ -33,6 +33,11 @@ fn proxy_url() -> Option<String> {
     std::env::var("CCL_PROXY").ok().filter(|s| !s.trim().is_empty())
 }
 
+/// 有没有配代理。aria2 用不了代理，配了就得换内置下载器。
+pub fn proxy_configured() -> bool {
+    proxy_url().is_some()
+}
+
 /// 取文本。LabyMod 的 CDN 偶尔在 TLS 握手阶段直接断开
 /// （`tls connection init failed: unexpected end of file`），单发必挂，重试即可。
 pub fn get_text(url: &str) -> Result<String> {
@@ -76,7 +81,10 @@ fn remote_size(url: &str) -> Option<u64> {
 /// 先写 `.part` 再改名，中途失败不会留下一个看起来完整的半截文件。
 pub fn download(url: &str, dest: &Path, expect_size: u64) -> Result<()> {
     // 大文件先对齐真实长度，清单里的 size 可能是旧的
-    let size = if expect_size > 8 * 1024 * 1024 {
+    let size = if expect_size == u64::MAX {
+        // 调试钩子用：不信任调用方给的任何长度
+        remote_size(url).unwrap_or(0)
+    } else if expect_size > 8 * 1024 * 1024 {
         remote_size(url).unwrap_or(expect_size)
     } else {
         expect_size
@@ -87,6 +95,26 @@ pub fn download(url: &str, dest: &Path, expect_size: u64) -> Result<()> {
             return Ok(());
         }
     }
+    if let Some(dir) = dest.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+
+    // 4 MB 以上先交给 aria2：多连接 + 自动重试，比这里的八路 Range 稳。
+    // aria2 不可用或失败就往下走，用内置的分段下载兜底。
+    if size > 4 * 1024 * 1024 && crate::aria2::try_download(url, dest) {
+        if let Ok(meta) = std::fs::metadata(dest) {
+            if size == 0 || meta.len() == size {
+                return Ok(());
+            }
+        }
+        let _ = std::fs::remove_file(dest);
+    }
+
+    download_direct(url, dest, size)
+}
+
+/// 不走 aria2 的下载：分段并发 → 单连接重试。aria2 自己的安装包也用它。
+pub fn download_direct(url: &str, dest: &Path, size: u64) -> Result<()> {
     if let Some(dir) = dest.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -317,4 +345,24 @@ fn encode(s: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod fetch_tests {
+    use super::*;
+
+    /// 手动验证下载链路：CCL_TEST_FETCH="<url>|<dest>" cargo test --release -- --nocapture
+    #[test]
+    fn manual_fetch() {
+        let Ok(spec) = std::env::var("CCL_TEST_FETCH") else {
+            return;
+        };
+        let (url, dest) = spec.split_once('|').expect("格式 url|dest");
+        let dest = Path::new(dest);
+        let _ = std::fs::remove_file(dest);
+        let t = std::time::Instant::now();
+        download(url, dest, u64::MAX).expect("下载失败");
+        let size = std::fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
+        eprintln!("OK {} bytes in {:?}", size, t.elapsed());
+    }
 }

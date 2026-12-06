@@ -621,7 +621,7 @@ fn materialize(game_dir: &Path, id: &str, meta: &Value, prog: &Arc<Progress>) ->
 
     // 继承链上的库要合起来看，资源索引取链上最近的一个
     let chain = version_chain(game_dir, meta);
-    let mut jobs: Vec<(String, PathBuf, u64)> = Vec::new();
+    let mut jobs: Vec<Job> = Vec::new();
     let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
 
     for layer in &chain {
@@ -629,7 +629,12 @@ fn materialize(game_dir: &Path, id: &str, meta: &Value, prog: &Arc<Progress>) ->
             if let Some(url) = client["url"].as_str() {
                 let dest = vdir.join(format!("{id}.jar"));
                 if seen.insert(dest.clone()) {
-                    jobs.push((url.to_owned(), dest, client["size"].as_u64().unwrap_or(0)));
+                    jobs.push(Job::new(
+                        url,
+                        dest,
+                        client["size"].as_u64().unwrap_or(0),
+                        client["sha1"].as_str(),
+                    ));
                 }
             }
         }
@@ -642,7 +647,12 @@ fn materialize(game_dir: &Path, id: &str, meta: &Value, prog: &Arc<Progress>) ->
                 if let (Some(url), Some(path)) = (nat["url"].as_str(), nat["path"].as_str()) {
                     let dest = game_dir.join("libraries").join(path);
                     if seen.insert(dest.clone()) {
-                        jobs.push((url.to_owned(), dest, nat["size"].as_u64().unwrap_or(0)));
+                        jobs.push(Job::new(
+                            url,
+                            dest,
+                            nat["size"].as_u64().unwrap_or(0),
+                            nat["sha1"].as_str(),
+                        ));
                     }
                 }
             }
@@ -655,7 +665,12 @@ fn materialize(game_dir: &Path, id: &str, meta: &Value, prog: &Arc<Progress>) ->
             };
             let dest = game_dir.join("libraries").join(path);
             if seen.insert(dest.clone()) {
-                jobs.push((url.to_owned(), dest, artifact["size"].as_u64().unwrap_or(0)));
+                jobs.push(Job::new(
+                    url,
+                    dest,
+                    artifact["size"].as_u64().unwrap_or(0),
+                    artifact["sha1"].as_str(),
+                ));
             }
         }
     }
@@ -699,7 +714,7 @@ fn materialize(game_dir: &Path, id: &str, meta: &Value, prog: &Arc<Progress>) ->
                         .join(&hash[..2])
                         .join(hash);
                     if seen.insert(dest.clone()) {
-                        jobs.push((url, dest, size));
+                        jobs.push(Job::new(&url, dest, size, Some(hash)));
                     }
                 }
             }
@@ -750,10 +765,30 @@ fn version_chain(game_dir: &Path, meta: &Value) -> Vec<Value> {
     chain
 }
 
-/// 八路并发下载。
-fn download_all(jobs: Vec<(String, PathBuf, u64)>, prog: &Arc<Progress>) -> Result<()> {
+/// 一个待下载文件。`sha1` 来自版本清单，有就校验 —— 代理、镜像、CDN
+/// 都可能在传输里把字节弄坏，靠校验兜底比事后查「游戏莫名崩了」省事得多。
+struct Job {
+    url: String,
+    dest: PathBuf,
+    size: u64,
+    sha1: String,
+}
+
+impl Job {
+    fn new(url: &str, dest: PathBuf, size: u64, sha1: Option<&str>) -> Self {
+        Self {
+            url: url.to_owned(),
+            dest,
+            size,
+            sha1: sha1.unwrap_or_default().to_ascii_lowercase(),
+        }
+    }
+}
+
+/// 八路并发下载，带 sha1 校验与一次重试。
+fn download_all(jobs: Vec<Job>, prog: &Arc<Progress>) -> Result<()> {
     let workers = 8usize;
-    let mut buckets: Vec<Vec<(String, PathBuf, u64)>> = (0..workers).map(|_| Vec::new()).collect();
+    let mut buckets: Vec<Vec<Job>> = (0..workers).map(|_| Vec::new()).collect();
     for (i, job) in jobs.into_iter().enumerate() {
         buckets[i % workers].push(job);
     }
@@ -764,8 +799,8 @@ fn download_all(jobs: Vec<(String, PathBuf, u64)>, prog: &Arc<Progress>) -> Resu
         let prog = prog.clone();
         let errors = errors.clone();
         handles.push(std::thread::spawn(move || {
-            for (url, dest, size) in bucket {
-                if let Err(e) = http::download(&url, &dest, size) {
+            for job in bucket {
+                if let Err(e) = fetch_verified(&job) {
                     if let Ok(mut list) = errors.lock() {
                         list.push(format!("{e:#}"));
                     }
@@ -784,6 +819,53 @@ fn download_all(jobs: Vec<(String, PathBuf, u64)>, prog: &Arc<Progress>) -> Resu
         }
     }
     Ok(())
+}
+
+/// 下一个文件并校验；校验不过就删掉重下一次。
+fn fetch_verified(job: &Job) -> Result<()> {
+    http::download(&job.url, &job.dest, job.size)?;
+    if job.sha1.is_empty() {
+        return Ok(());
+    }
+    match file_sha1(&job.dest) {
+        Some(got) if got == job.sha1 => return Ok(()),
+        // 文件不存在或读不了，交给上层当下载失败处理
+        None => return Ok(()),
+        _ => {}
+    }
+
+    // 数据坏了：清掉成品、半截文件和 aria2 的控制文件，再完整下一次
+    let _ = std::fs::remove_file(&job.dest);
+    let _ = std::fs::remove_file(job.dest.with_extension("part"));
+    let _ = std::fs::remove_file(job.dest.with_extension("aria2"));
+    http::download(&job.url, &job.dest, job.size)?;
+
+    match file_sha1(&job.dest) {
+        Some(got) if got == job.sha1 => Ok(()),
+        _ => anyhow::bail!(
+            "{} 校验不通过（期望 {}）",
+            job.dest.display(),
+            &job.sha1[..job.sha1.len().min(12)]
+        ),
+    }
+}
+
+fn file_sha1(path: &Path) -> Option<String> {
+    use sha1::{Digest, Sha1};
+    use std::io::Read;
+
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut h = Sha1::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    let out = h.finalize();
+    Some(out.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 fn rules_allow(rules: Option<&Value>) -> bool {

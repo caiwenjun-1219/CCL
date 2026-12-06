@@ -5,16 +5,18 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod account;
+mod aria2;
 mod download;
 mod glass;
 mod http;
 mod java;
+mod lanshare;
 mod launch;
 mod microsoft;
 mod theme;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 
@@ -57,6 +59,7 @@ enum Page {
     Home,
     Versions,
     Account,
+    Transfer,
     Logs,
     Settings,
 }
@@ -149,6 +152,20 @@ struct App {
 
     /// 账号页当前看的是哪个 tab
     account_tab: AccountTab,
+    /// 设置页的通用下载：用户填链接，aria2 下到 downloads/
+    dl_url: String,
+    dl_rx: Option<Receiver<Result<String, String>>>,
+
+    /// 局域网传输：正在分享的实例、打包进度、接收任务
+    share: Option<lanshare::Share>,
+    share_rx: Option<Receiver<Result<lanshare::Share, String>>>,
+    share_prog: Option<Arc<lanshare::PackProgress>>,
+    share_target: String,
+    share_error: String,
+    qr_cache: Option<(String, usize, Vec<bool>)>,
+    recv_url: String,
+    recv_rx: Option<Receiver<Result<String, String>>>,
+
     /// 微软登录：用户码、进度、取消开关
     ms_rx: Option<Receiver<microsoft::Event>>,
     ms_code: Option<microsoft::DeviceCode>,
@@ -175,6 +192,7 @@ impl App {
         theme::install_fonts(&cc.egui_ctx);
 
         let root = project_root();
+        aria2::init(&root);
         let game_dir = std::env::var("CCL_GAME_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|_| root.join("game"));
@@ -194,6 +212,7 @@ impl App {
         let page = match std::env::var("CCL_PAGE").unwrap_or_default().as_str() {
             "versions" => Page::Versions,
             "account" => Page::Account,
+            "transfer" => Page::Transfer,
             "logs" => Page::Logs,
             "settings" => Page::Settings,
             _ => Page::Home,
@@ -219,6 +238,16 @@ impl App {
             login_code: String::new(),
             login_rx: None,
             login_error: String::new(),
+            dl_url: String::new(),
+            dl_rx: None,
+            share: None,
+            share_rx: None,
+            share_prog: None,
+            share_target: String::new(),
+            share_error: String::new(),
+            qr_cache: None,
+            recv_url: String::new(),
+            recv_rx: None,
             account_tab: if std::env::var("CCL_ACC_TAB").as_deref() == Ok("ms") {
                 AccountTab::Microsoft
             } else {
@@ -308,6 +337,26 @@ impl App {
                 };
             }
         }
+        // 调试：CCL_FETCH="<url>|<本地路径>"，走一遍下载链路后退出。
+        // 传 u64::MAX 是让下载器自己去问服务器要真实长度，好覆盖 aria2 / 分段两条路。
+        if let Ok(spec) = std::env::var("CCL_FETCH") {
+            if let Some((url, dest)) = spec.split_once('|') {
+                let r = http::download(url, Path::new(dest), u64::MAX);
+                let msg = match r {
+                    Ok(()) => "ok".to_owned(),
+                    Err(e) => format!("{e:#}"),
+                };
+                let _ = std::fs::write(format!("{dest}.result"), msg);
+                std::process::exit(0);
+            }
+        }
+        // 调试：CCL_SHARE_TARGET=<实例名> 自动选中，配 CCL_SHARE_AUTO=1 直接开始分享
+        if let Ok(t) = std::env::var("CCL_SHARE_TARGET") {
+            app.share_target = t;
+            if std::env::var("CCL_SHARE_AUTO").is_ok() {
+                app.start_share();
+            }
+        }
         // 调试：直接拉起微软登录，方便验证 device code 全链路
         if std::env::var("CCL_MS_LOGIN").is_ok() {
             app.account_tab = AccountTab::Microsoft;
@@ -379,6 +428,39 @@ impl App {
                 self.status = format!("启动失败：{e:#}");
             }
         }
+    }
+
+    /// 用户自己贴链接下载，走 aria2，存到 <根>/downloads/
+    fn start_file_download(&mut self) {
+        let url = self.dl_url.trim().to_owned();
+        if url.is_empty() {
+            return;
+        }
+        let dir = self.root.join("downloads");
+        let name = url
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .split('?')
+            .next()
+            .unwrap_or("")
+            .to_owned();
+        let name = if name.is_empty() || !name.contains('.') {
+            "download.bin".to_owned()
+        } else {
+            name
+        };
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let task_name = name.clone();
+        std::thread::spawn(move || {
+            let r = aria2::download_to(&url, &dir, &task_name)
+                .map(|p| p.display().to_string())
+                .map_err(|e| format!("{e:#}"));
+            let _ = tx.send(r);
+        });
+        self.dl_rx = Some(rx);
+        self.status = format!("开始下载 {name}");
     }
 
     fn start_download(&mut self, req: download::InstallRequest) {
@@ -759,6 +841,37 @@ impl App {
     }
 
     fn poll_background(&mut self) {
+        if let Some(rx) = self.share_rx.take() {
+            match rx.try_recv() {
+                Ok(Ok(share)) => {
+                    self.qr_cache = None;
+                    self.status = format!("正在分享 {}（{}）", share.name, share.url());
+                    self.share = Some(share);
+                    self.share_prog = None;
+                }
+                Ok(Err(e)) => {
+                    self.share_error = e;
+                    self.share_prog = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => self.share_rx = Some(rx),
+                Err(_) => {
+                    self.share_error = "打包线程意外退出".to_owned();
+                    self.share_prog = None;
+                }
+            }
+        }
+        if let Some(rx) = self.recv_rx.take() {
+            match rx.try_recv() {
+                Ok(Ok(dir)) => {
+                    self.versions = scan_versions(&self.game_dir);
+                    self.status = format!("已接收实例：{dir}");
+                    self.recv_url.clear();
+                }
+                Ok(Err(e)) => self.status = format!("接收失败：{e}"),
+                Err(std::sync::mpsc::TryRecvError::Empty) => self.recv_rx = Some(rx),
+                Err(_) => self.status = "接收线程意外退出".to_owned(),
+            }
+        }
         if let Some(rx) = self.manifest_rx.take() {
             match rx.try_recv() {
                 Ok(Ok(list)) => self.manifest = list,
@@ -819,6 +932,18 @@ impl App {
                     self.ms_code = None;
                     self.ms_stage.clear();
                 }
+            }
+        }
+
+        if let Some(rx) = self.dl_rx.take() {
+            match rx.try_recv() {
+                Ok(Ok(path)) => {
+                    self.status = format!("已下载到 {path}");
+                    self.dl_url.clear();
+                }
+                Ok(Err(e)) => self.status = format!("下载失败：{e}"),
+                Err(std::sync::mpsc::TryRecvError::Empty) => self.dl_rx = Some(rx),
+                Err(_) => self.status = "下载线程意外退出".to_owned(),
             }
         }
 
@@ -1001,6 +1126,7 @@ impl eframe::App for App {
             Page::Home => self.home(ui, &painter, main),
             Page::Versions => self.versions_page(ui, &painter, main),
             Page::Account => self.account_page(ui, &painter, main),
+            Page::Transfer => self.transfer_page(ui, &painter, main),
             Page::Logs => self.logs_page(ui, &painter, main),
             Page::Settings => self.settings_page(ui, &painter, main),
         }
@@ -1039,6 +1165,7 @@ impl App {
             (Icon::Play, "开始", Page::Home, "nav-home"),
             (Icon::Layers, "版本", Page::Versions, "nav-versions"),
             (Icon::User, "账号", Page::Account, "nav-account"),
+            (Icon::Share, "传输", Page::Transfer, "nav-transfer"),
             (Icon::Lines, "日志", Page::Logs, "nav-logs"),
             (Icon::Sliders, "设置", Page::Settings, "nav-settings"),
         ];
@@ -2105,6 +2232,390 @@ impl App {
             );
         }
     }
+    // ------------------------------------------------------------ 局域网传输
+
+    fn transfer_page(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect) {
+        let pad = 44.0;
+        let x = rect.left() + pad;
+        let avail = rect.width() - pad * 2.0;
+        let top = rect.top() + 38.0;
+
+        p.text(
+            Pos2::new(x, top),
+            Align2::LEFT_TOP,
+            "局域网传输",
+            FontId::proportional(26.0),
+            theme::TEXT,
+        );
+        p.text(
+            Pos2::new(x, top + 40.0),
+            Align2::LEFT_TOP,
+            "同一 Wi-Fi 下扫码即可取走存档和 mods，不用数据线、不用网盘",
+            FontId::proportional(12.0),
+            theme::TEXT_DIM,
+        );
+
+        let card_top = top + 78.0;
+        let card_h = (rect.bottom() - 44.0 - card_top).clamp(360.0, 470.0);
+        let left_w = (avail * 0.56).clamp(400.0, 560.0);
+        let right_x = x + left_w + 24.0;
+        let right_w = (rect.right() - pad - right_x).max(240.0);
+        let cursor = ui.ctx().pointer_latest_pos();
+
+        // ---------------- 左卡：分享
+        let left = Rect::from_min_size(Pos2::new(x, card_top), Vec2::new(left_w, card_h));
+        glass::glass(p, left, theme::RADIUS_LG, cursor);
+        glass::sheen(p, left);
+        let li = left.shrink(24.0);
+
+        p.text(
+            Pos2::new(li.left(), li.top()),
+            Align2::LEFT_TOP,
+            "分享实例",
+            FontId::proportional(15.5),
+            theme::TEXT,
+        );
+
+        // 先把分享状态取出来，避免后面借用冲突
+        let share_info = self
+            .share
+            .as_ref()
+            .map(|s| (s.url(), s.name.clone(), s.size, s.downloads.clone()));
+
+        if let Some((url, name, size, hits)) = share_info {
+            p.text(
+                Pos2::new(li.left(), li.top() + 26.0),
+                Align2::LEFT_TOP,
+                format!("{} · {}", name, human_size(size)),
+                FontId::proportional(11.5),
+                theme::TEXT_DIM,
+            );
+
+            // 二维码：白底 + 深色模块，扫码器只认对比度
+            let qr_side = (li.width() - 60.0).min(li.height() - 190.0).clamp(120.0, 190.0);
+            if self.qr_cache.as_ref().map(|c| c.0.as_str()) != Some(url.as_str()) {
+                self.qr_cache = lanshare::qr_matrix(&url).map(|(w, m)| (url.clone(), w, m));
+            }
+            let qr_box = Rect::from_center_size(
+                Pos2::new(li.center().x, li.top() + 62.0 + qr_side * 0.5),
+                Vec2::splat(qr_side),
+            );
+            p.rect_filled(
+                qr_box.expand(10.0),
+                egui::CornerRadius::same(10),
+                Color32::WHITE,
+            );
+            if let Some((_, width, matrix)) = &self.qr_cache {
+                if *width > 0 {
+                    let margin = 2usize;
+                    let cells = (*width + margin * 2) as f32;
+                    let step = qr_side / cells;
+                    for y in 0..*width {
+                        for xx in 0..*width {
+                            if !matrix[y * width + xx] {
+                                continue;
+                            }
+                            let px = qr_box.left() + (xx + margin) as f32 * step;
+                            let py = qr_box.top() + (y + margin) as f32 * step;
+                            p.rect_filled(
+                                Rect::from_min_size(Pos2::new(px, py), Vec2::splat(step + 0.4)),
+                                0.0,
+                                theme::black(0.92),
+                            );
+                        }
+                    }
+                }
+            }
+
+            let url_y = qr_box.bottom() + 26.0;
+            p.text(
+                Pos2::new(li.center().x, url_y),
+                Align2::CENTER_CENTER,
+                &url,
+                FontId::proportional(12.5),
+                theme::ACCENT,
+            );
+            p.text(
+                Pos2::new(li.center().x, url_y + 22.0),
+                Align2::CENTER_CENTER,
+                format!("手机连同一 Wi-Fi，扫码或浏览器打开 · 已被下载 {} 次", hits.load(Ordering::Relaxed)),
+                FontId::proportional(11.0),
+                theme::TEXT_FAINT,
+            );
+
+            let btn_y = li.bottom() - 18.0;
+            let copy = Rect::from_min_size(
+                Pos2::new(li.center().x - 152.0, btn_y - 18.0),
+                Vec2::new(140.0, 36.0),
+            );
+            let stop = Rect::from_min_size(
+                Pos2::new(li.center().x + 12.0, btn_y - 18.0),
+                Vec2::new(140.0, 36.0),
+            );
+            if ghost_button(ui, p, copy, "复制链接", "share-copy") {
+                ui.ctx().copy_text(url.clone());
+                self.status = "链接已复制".to_owned();
+            }
+            if ghost_button(ui, p, stop, "停止分享", "share-stop") {
+                self.share = None;
+                self.qr_cache = None;
+                self.status = "已停止分享".to_owned();
+            }
+        } else {
+            let busy = self.share_prog.is_some();
+            let sub = if busy {
+                "正在打包…".to_owned()
+            } else {
+                "选一个实例，打包后在局域网发布".to_owned()
+            };
+            p.text(
+                Pos2::new(li.left(), li.top() + 26.0),
+                Align2::LEFT_TOP,
+                sub,
+                FontId::proportional(11.5),
+                theme::TEXT_DIM,
+            );
+
+            let instances = scan_instances(&self.game_dir);
+            let list_top = li.top() + 58.0;
+            let row_h = 40.0;
+            let max_rows = ((li.bottom() - 78.0 - list_top) / row_h).floor().max(1.0) as usize;
+
+            if instances.is_empty() {
+                p.text(
+                    Pos2::new(li.left(), list_top + 6.0),
+                    Align2::LEFT_TOP,
+                    "还没有实例目录。先启动一次游戏，存档会生成在",
+                    FontId::proportional(12.0),
+                    theme::TEXT_FAINT,
+                );
+                p.text(
+                    Pos2::new(li.left(), list_top + 26.0),
+                    Align2::LEFT_TOP,
+                    "game/instances/<版本>/ 下面。",
+                    FontId::proportional(12.0),
+                    theme::TEXT_FAINT,
+                );
+            }
+
+            for (i, name) in instances.iter().take(max_rows).enumerate() {
+                let row = Rect::from_min_size(
+                    Pos2::new(li.left(), list_top + i as f32 * row_h),
+                    Vec2::new(li.width(), row_h - 6.0),
+                );
+                let picked = self.share_target == *name;
+                let resp = ui.interact(
+                    row,
+                    egui::Id::new(("share-row", name)),
+                    Sense::click(),
+                );
+                if picked {
+                    p.rect_filled(row, theme::md(), theme::fade(theme::ACCENT, 0.14));
+                    p.rect_stroke(
+                        row,
+                        theme::md(),
+                        Stroke::new(1.0, theme::fade(theme::ACCENT, 0.45)),
+                        StrokeKind::Inside,
+                    );
+                } else if resp.hovered() {
+                    p.rect_filled(row, theme::md(), theme::white(0.04));
+                }
+                p.text(
+                    Pos2::new(row.left() + 14.0, row.center().y),
+                    Align2::LEFT_CENTER,
+                    name,
+                    FontId::proportional(13.0),
+                    if picked { theme::TEXT } else { theme::TEXT_DIM },
+                );
+                let dir = self.game_dir.join("instances").join(name);
+                let note = match dir_size(&dir) {
+                    Some(0) | None => "空".to_owned(),
+                    Some(n) => human_size(n),
+                };
+                p.text(
+                    Pos2::new(row.right() - 14.0, row.center().y),
+                    Align2::RIGHT_CENTER,
+                    note,
+                    FontId::proportional(11.0),
+                    theme::TEXT_FAINT,
+                );
+                if resp.clicked() {
+                    self.share_target = name.clone();
+                }
+            }
+
+            // 打包进度
+            if let Some(prog) = &self.share_prog {
+                let bar = Rect::from_min_size(
+                    Pos2::new(li.left(), li.bottom() - 66.0),
+                    Vec2::new(li.width(), 6.0),
+                );
+                p.rect_filled(bar, egui::CornerRadius::same(3), theme::white(0.08));
+                p.rect_filled(
+                    Rect::from_min_size(
+                        bar.min,
+                        Vec2::new(bar.width() * prog.ratio().clamp(0.0, 1.0), bar.height()),
+                    ),
+                    egui::CornerRadius::same(3),
+                    theme::ACCENT,
+                );
+                p.text(
+                    Pos2::new(li.left(), li.bottom() - 52.0),
+                    Align2::LEFT_TOP,
+                    format!(
+                        "{}/{} 个文件 · {}",
+                        prog.done.load(Ordering::Relaxed),
+                        prog.total.load(Ordering::Relaxed),
+                        human_size(prog.bytes.load(Ordering::Relaxed))
+                    ),
+                    FontId::proportional(11.0),
+                    theme::TEXT_FAINT,
+                );
+            }
+
+            let start = Rect::from_min_size(
+                Pos2::new(li.right() - 130.0, li.bottom() - 40.0),
+                Vec2::new(130.0, 38.0),
+            );
+            let can = !busy && !self.share_target.is_empty();
+            if primary_button(ui, p, start, "开始分享", can, "share-start") && can {
+                self.start_share();
+            }
+            if !self.share_error.is_empty() {
+                p.text(
+                    Pos2::new(li.left(), li.bottom() - 24.0),
+                    Align2::LEFT_CENTER,
+                    trim_note(&self.share_error, 46),
+                    FontId::proportional(11.0),
+                    theme::WARN,
+                );
+            }
+        }
+
+        // ---------------- 右卡：接收
+        let right = Rect::from_min_size(Pos2::new(right_x, card_top), Vec2::new(right_w, card_h));
+        glass::glass(p, right, theme::RADIUS_LG, cursor);
+        glass::sheen(p, right);
+        let ri = right.shrink(24.0);
+
+        p.text(
+            Pos2::new(ri.left(), ri.top()),
+            Align2::LEFT_TOP,
+            "接收实例",
+            FontId::proportional(15.5),
+            theme::TEXT,
+        );
+        p.text(
+            Pos2::new(ri.left(), ri.top() + 26.0),
+            Align2::LEFT_TOP,
+            "贴另一台启动器给出的链接，下完自动解到 instances/",
+            FontId::proportional(11.5),
+            theme::TEXT_DIM,
+        );
+
+        let busy = self.recv_rx.is_some();
+        let box_rect = Rect::from_min_size(
+            Pos2::new(ri.left(), ri.top() + 62.0),
+            Vec2::new(ri.width(), 38.0),
+        );
+        inline_input(ui, p, box_rect, &mut self.recv_url, "recv-url");
+        if self.recv_url.is_empty() {
+            p.text(
+                Pos2::new(box_rect.left() + 14.0, box_rect.center().y),
+                Align2::LEFT_CENTER,
+                "http://192.168.1.10:8000/",
+                FontId::proportional(12.0),
+                theme::TEXT_FAINT,
+            );
+        }
+
+        let btn = Rect::from_min_size(
+            Pos2::new(ri.left(), box_rect.bottom() + 12.0),
+            Vec2::new(ri.width(), 38.0),
+        );
+        let can = !busy && !self.recv_url.trim().is_empty();
+        if primary_button(ui, p, btn, if busy { "接收中…" } else { "开始接收" }, can, "recv-go") && can {
+            self.start_receive();
+        }
+
+        let info_y = btn.bottom() + 26.0;
+        p.text(
+            Pos2::new(ri.left(), info_y),
+            Align2::LEFT_TOP,
+            "本机地址",
+            FontId::proportional(11.0),
+            theme::TEXT_FAINT,
+        );
+        p.text(
+            Pos2::new(ri.left(), info_y + 18.0),
+            Align2::LEFT_TOP,
+            lanshare::local_ip(),
+            FontId::proportional(15.0),
+            theme::TEXT,
+        );
+
+        let tips = [
+            "1. 两台设备连同一个 Wi-Fi / 热点",
+            "2. 手机扫左边二维码，直接下 zip",
+            "3. 启动器之间传，复制链接贴到右边",
+            "4. 传完点「停止分享」，临时包会自动删",
+        ];
+        let mut ty = info_y + 56.0;
+        for t in tips {
+            p.text(
+                Pos2::new(ri.left(), ty),
+                Align2::LEFT_TOP,
+                t,
+                FontId::proportional(11.0),
+                theme::TEXT_FAINT,
+            );
+            ty += 20.0;
+        }
+    }
+
+    /// 打包 + 起服务，全程在后台线程。
+    fn start_share(&mut self) {
+        let name = self.share_target.clone();
+        if name.is_empty() {
+            return;
+        }
+        let dir = self.game_dir.join("instances").join(&name);
+        if !dir.is_dir() {
+            self.share_error = "实例目录不存在".to_owned();
+            return;
+        }
+        self.share_error.clear();
+        let prog = Arc::new(lanshare::PackProgress::default());
+        self.share_prog = Some(prog.clone());
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let task_name = name.clone();
+        std::thread::spawn(move || {
+            let r = lanshare::pack(&dir, &task_name, &prog)
+                .and_then(|zip| lanshare::serve(zip, task_name))
+                .map_err(|e| format!("{e:#}"));
+            let _ = tx.send(r);
+        });
+        self.share_rx = Some(rx);
+        self.status = format!("正在打包 {name}");
+    }
+
+    fn start_receive(&mut self) {
+        let url = self.recv_url.trim().to_owned();
+        if url.is_empty() {
+            return;
+        }
+        let game_dir = self.game_dir.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let r = lanshare::receive(&url, &game_dir)
+                .map(|p| p.display().to_string())
+                .map_err(|e| format!("{e:#}"));
+            let _ = tx.send(r);
+        });
+        self.recv_rx = Some(rx);
+        self.status = "正在接收实例".to_owned();
+    }
     // ------------------------------------------------------------ 日志
 
     fn logs_page(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect) {
@@ -2191,7 +2702,7 @@ impl App {
             theme::TEXT_DIM,
         );
 
-        let rows = 5;
+        let rows = 6;
         let card_w = (rect.width() - pad * 2.0).min(760.0);
         let card = Rect::from_min_size(
             Pos2::new(x, top + 78.0),
@@ -2298,7 +2809,7 @@ impl App {
                         self.open_dir();
                     }
                 }
-                _ => {
+                4 => {
                     p.text(
                         Pos2::new(row.left(), cy),
                         Align2::LEFT_CENTER,
@@ -2356,6 +2867,37 @@ impl App {
                         }
                     }
                 }
+                _ => {
+                    // 通用下载：贴个链接就走 aria2，存到 downloads/
+                    p.text(
+                        Pos2::new(row.left(), cy),
+                        Align2::LEFT_CENTER,
+                        "下载链接",
+                        FontId::proportional(13.0),
+                        theme::TEXT,
+                    );
+                    let busy = self.dl_rx.is_some();
+                    let btn = Rect::from_min_size(
+                        Pos2::new(ctrl_r - 72.0, cy - 16.0),
+                        Vec2::new(72.0, 32.0),
+                    );
+                    let box_rect = Rect::from_min_size(
+                        Pos2::new(btn.left() - 250.0, cy - 18.0),
+                        Vec2::new(240.0, 36.0),
+                    );
+                    inline_input(ui, p, box_rect, &mut self.dl_url, "set-dlurl");
+                    if ghost_button(
+                        ui,
+                        p,
+                        btn,
+                        if busy { "下载中" } else { "下载" },
+                        "set-dl",
+                    ) && !busy
+                        && !self.dl_url.trim().is_empty()
+                    {
+                        self.start_file_download();
+                    }
+                }
             }
         }
 
@@ -2380,6 +2922,7 @@ enum Icon {
     Play,
     Layers,
     User,
+    Share,
     Lines,
     Sliders,
 }
@@ -2426,6 +2969,7 @@ fn nav_item(
         Icon::Play => icon_play(p, c, 16.0, color),
         Icon::Layers => icon_layers(p, c, 16.0, color),
         Icon::User => icon_user(p, c, 16.0, color),
+        Icon::Share => icon_share(p, c, 16.0, color),
         Icon::Lines => icon_lines(p, c, 16.0, color),
         Icon::Sliders => icon_sliders(p, c, 16.0, color),
     }
@@ -2866,6 +3410,99 @@ fn scan_versions(dir: &Path) -> Vec<String> {
 }
 
 /// 一行文字太长就截断加省略号，按字符算而不是字节。
+fn scan_instances(game_dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(game_dir.join("instances")) {
+        for entry in rd.flatten() {
+            if entry.path().is_dir() {
+                if let Some(name) = entry.file_name().to_str() {
+                    out.push(name.to_owned());
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| b.cmp(a));
+    out
+}
+
+/// 目录总大小。实例目录可能有几万个文件，递归累加就够界面显示。
+fn dir_size(dir: &Path) -> Option<u64> {
+    let mut total = 0u64;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for entry in rd.flatten() {
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_dir() {
+                stack.push(entry.path());
+            } else {
+                total += meta.len();
+            }
+        }
+    }
+    Some(total)
+}
+
+fn human_size(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    let b = bytes as f64;
+    if b < KB {
+        return format!("{bytes} B");
+    }
+    if b < KB * KB {
+        return format!("{:.0} KB", b / KB);
+    }
+    if b < KB * KB * KB {
+        return format!("{:.1} MB", b / KB / KB);
+    }
+    format!("{:.2} GB", b / KB / KB / KB)
+}
+
+fn icon_share(p: &egui::Painter, c: Pos2, s: f32, color: Color32) {
+    let stroke = Stroke::new(1.1, color);
+    let h = s * 0.5;
+    // 一支向上的箭头 + 底托，取「传出去」的意思
+    p.line_segment(
+        [Pos2::new(c.x, c.y - h * 0.9), Pos2::new(c.x, c.y + h * 0.15)],
+        stroke,
+    );
+    p.line_segment(
+        [
+            Pos2::new(c.x - h * 0.42, c.y - h * 0.48),
+            Pos2::new(c.x, c.y - h * 0.9),
+        ],
+        stroke,
+    );
+    p.line_segment(
+        [
+            Pos2::new(c.x + h * 0.42, c.y - h * 0.48),
+            Pos2::new(c.x, c.y - h * 0.9),
+        ],
+        stroke,
+    );
+    p.line_segment(
+        [
+            Pos2::new(c.x - h * 0.62, c.y + h * 0.42),
+            Pos2::new(c.x - h * 0.62, c.y + h * 0.78),
+        ],
+        stroke,
+    );
+    p.line_segment(
+        [
+            Pos2::new(c.x + h * 0.62, c.y + h * 0.42),
+            Pos2::new(c.x + h * 0.62, c.y + h * 0.78),
+        ],
+        stroke,
+    );
+    p.line_segment(
+        [
+            Pos2::new(c.x - h * 0.62, c.y + h * 0.78),
+            Pos2::new(c.x + h * 0.62, c.y + h * 0.78),
+        ],
+        stroke,
+    );
+}
+
 fn trim_note(s: &str, max: usize) -> String {
     let s = s.trim();
     if s.chars().count() <= max {
@@ -2920,3 +3557,10 @@ fn dark_title_bar(frame: &eframe::Frame) {
 
 #[cfg(not(windows))]
 fn dark_title_bar(_frame: &eframe::Frame) {}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        // 别在后台留一个 aria2c
+        aria2::shutdown();
+    }
+}

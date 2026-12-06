@@ -19,6 +19,10 @@ raw-window-handle = "0.6"
 ureq = { version = "2", features = ["tls", "gzip"] }
 # 1.12 及更早的版本要把 natives jar 解压到目录里，现代版本不需要
 zip = { version = "2", default-features = false, features = ["deflate"] }
+# 按版本清单里的 sha1 校验下载结果，坏文件自动重下
+sha1 = "0.10"
+# 局域网传输用的二维码，只要点阵不要图片输出
+qrcode = { version = "0.14", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }

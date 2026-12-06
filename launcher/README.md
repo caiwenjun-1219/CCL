@@ -64,6 +64,10 @@ launcher/
   - **微软账号**：device code 授权（浏览器输 8 位码，不碰密码），再换
     Xbox Live → XSTS → Minecraft 凭据，`--userType msl` 由官方验证，可进正版服。
   - 微软的 refresh token 会存下来，24 小时过期后自动续期，不用每次重登。
+- **局域网传输**：把某个实例（存档 / mods / 配置）打包后在本机起一个只读 HTTP 服务，
+  界面上给出二维码 —— 手机连同一 Wi-Fi 扫码就能直接下载，不用数据线也不用网盘。
+  反向也能收：贴另一台启动器给出的链接，自动下载并解到 `game/instances/`。
+  传输完点「停止分享」，临时 zip 自动删除。
 - **日志**：实时显示客户端 stdout/stderr，方便排查启动失败。
 - **设置**：玩家名、服务器地址、内存、游戏目录、Java 运行时。
 
@@ -81,6 +85,10 @@ launcher/
   可能是旧的，按它切段会把 jar 中央目录切掉）。`CCL_PROXY=http://127.0.0.1:7897` 走代理。
 - `src/account.rs`：CCL 账号登录（网页端 + yggdrasil）、会话保存、authlib-injector 下载。
 - `src/microsoft.rs`：微软账号 device code 授权与 XBL / XSTS / Minecraft 三层换票。
+- `src/lanshare.rs`：局域网传输。只用 `std::net` 起一个两路由的 HTTP 服务
+  （`/` 给手机一个下载页，`/dl` 支持 Range 断点续传），zip 里带一层实例名目录，
+  接收端解压即得原结构；路径走 `enclosed_name` 校验，挡掉 `../` 越界。
+  二维码用 `qrcode` 生成点阵，直接画成方块，不经过图片。
 - `src/glass.rs`：液态玻璃的绘制原语（渐变、柔光、噪点、描边高光）。
 - `assets/backdrop.jpg`：启动器主视觉，运行时按 cover 裁切铺满窗口。
 - `build.rs`：Windows 下把 `assets/icon.ico` 和版本信息嵌进 exe；找不到 `rc.exe` 时只告警，
