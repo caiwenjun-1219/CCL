@@ -13,10 +13,11 @@ mod java;
 mod lanshare;
 mod launch;
 mod microsoft;
+mod p2p;
 mod theme;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 
@@ -60,6 +61,7 @@ enum Page {
     Versions,
     Account,
     Transfer,
+    P2p,
     Logs,
     Settings,
 }
@@ -166,6 +168,18 @@ struct App {
     recv_url: String,
     recv_rx: Option<Receiver<Result<String, String>>>,
 
+    /// P2P 联机：房间码、本机 LAN 端口、对方房间、文件发送
+    p2p_motd: String,
+    p2p_port: String,
+    p2p_room: String,
+    p2p_send: String,
+    p2p_host: Option<p2p::Host>,
+    p2p_guest: Option<p2p::Guest>,
+    p2p_rx: Option<Receiver<Result<p2p::Guest, String>>>,
+    p2p_file_rx: Option<Receiver<Result<String, String>>>,
+    p2p_progress: Option<Arc<AtomicU64>>,
+    p2p_error: String,
+
     /// 微软登录：用户码、进度、取消开关
     ms_rx: Option<Receiver<microsoft::Event>>,
     ms_code: Option<microsoft::DeviceCode>,
@@ -213,6 +227,7 @@ impl App {
             "versions" => Page::Versions,
             "account" => Page::Account,
             "transfer" => Page::Transfer,
+            "p2p" => Page::P2p,
             "logs" => Page::Logs,
             "settings" => Page::Settings,
             _ => Page::Home,
@@ -248,6 +263,16 @@ impl App {
             qr_cache: None,
             recv_url: String::new(),
             recv_rx: None,
+            p2p_motd: "CCL 局域网世界".to_owned(),
+            p2p_port: "25565".to_owned(),
+            p2p_room: String::new(),
+            p2p_send: String::new(),
+            p2p_host: None,
+            p2p_guest: None,
+            p2p_rx: None,
+            p2p_file_rx: None,
+            p2p_progress: None,
+            p2p_error: String::new(),
             account_tab: if std::env::var("CCL_ACC_TAB").as_deref() == Ok("ms") {
                 AccountTab::Microsoft
             } else {
@@ -872,6 +897,33 @@ impl App {
                 Err(_) => self.status = "接收线程意外退出".to_owned(),
             }
         }
+        if let Some(rx) = self.p2p_rx.take() {
+            match rx.try_recv() {
+                Ok(Ok(guest)) => {
+                    self.p2p_error.clear();
+                    self.status = format!(
+                        "已加入房间 · 本地代理 {}",
+                        guest.proxy_port.unwrap_or(0)
+                    );
+                    self.p2p_guest = Some(guest);
+                }
+                Ok(Err(e)) => {
+                    self.p2p_error = e;
+                    self.status = "连接房间失败".to_owned();
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => self.p2p_rx = Some(rx),
+                Err(_) => self.p2p_error = "连接线程意外退出".to_owned(),
+            }
+        }
+        if let Some(rx) = self.p2p_file_rx.take() {
+            match rx.try_recv() {
+                Ok(Ok(note)) => self.status = note,
+                Ok(Err(e)) => self.p2p_error = e,
+                Err(std::sync::mpsc::TryRecvError::Empty) => self.p2p_file_rx = Some(rx),
+                Err(_) => self.p2p_error = "发送线程意外退出".to_owned(),
+            }
+        }
+
         if let Some(rx) = self.manifest_rx.take() {
             match rx.try_recv() {
                 Ok(Ok(list)) => self.manifest = list,
@@ -1127,6 +1179,7 @@ impl eframe::App for App {
             Page::Versions => self.versions_page(ui, &painter, main),
             Page::Account => self.account_page(ui, &painter, main),
             Page::Transfer => self.transfer_page(ui, &painter, main),
+            Page::P2p => self.p2p_page(ui, &painter, main),
             Page::Logs => self.logs_page(ui, &painter, main),
             Page::Settings => self.settings_page(ui, &painter, main),
         }
@@ -1166,6 +1219,7 @@ impl App {
             (Icon::Layers, "版本", Page::Versions, "nav-versions"),
             (Icon::User, "账号", Page::Account, "nav-account"),
             (Icon::Share, "传输", Page::Transfer, "nav-transfer"),
+            (Icon::Link, "联机", Page::P2p, "nav-p2p"),
             (Icon::Lines, "日志", Page::Logs, "nav-logs"),
             (Icon::Sliders, "设置", Page::Settings, "nav-settings"),
         ];
@@ -2280,9 +2334,9 @@ impl App {
         let share_info = self
             .share
             .as_ref()
-            .map(|s| (s.url(), s.name.clone(), s.size, s.downloads.clone()));
+            .map(|s| (s.url(), s.name.clone(), s.size, s.downloads.clone(), s.uploads.clone()));
 
-        if let Some((url, name, size, hits)) = share_info {
+        if let Some((url, name, size, hits, ups)) = share_info {
             p.text(
                 Pos2::new(li.left(), li.top() + 26.0),
                 Align2::LEFT_TOP,
@@ -2338,7 +2392,11 @@ impl App {
             p.text(
                 Pos2::new(li.center().x, url_y + 22.0),
                 Align2::CENTER_CENTER,
-                format!("手机连同一 Wi-Fi，扫码或浏览器打开 · 已被下载 {} 次", hits.load(Ordering::Relaxed)),
+                format!(
+                    "手机连同一 Wi-Fi 扫码 · 下载 {} 次 / 回传 {} 次",
+                    hits.load(Ordering::Relaxed),
+                    ups.load(Ordering::Relaxed)
+                ),
                 FontId::proportional(11.0),
                 theme::TEXT_FAINT,
             );
@@ -2556,9 +2614,10 @@ impl App {
 
         let tips = [
             "1. 两台设备连同一个 Wi-Fi / 热点",
-            "2. 手机扫左边二维码，直接下 zip",
-            "3. 启动器之间传，复制链接贴到右边",
-            "4. 传完点「停止分享」，临时包会自动删",
+            "2. 手机扫码：点按钮下实例，或选 zip 回传",
+            "3. 回传的 zip 自动解到 instances/",
+            "4. 启动器之间传，复制链接贴到下方",
+            "5. 传完点「停止分享」，临时包自动删",
         ];
         let mut ty = info_y + 56.0;
         for t in tips {
@@ -2590,9 +2649,10 @@ impl App {
 
         let (tx, rx) = std::sync::mpsc::channel();
         let task_name = name.clone();
+        let game_dir = self.game_dir.clone();
         std::thread::spawn(move || {
             let r = lanshare::pack(&dir, &task_name, &prog)
-                .and_then(|zip| lanshare::serve(zip, task_name))
+                .and_then(|zip| lanshare::serve(zip, task_name, game_dir))
                 .map_err(|e| format!("{e:#}"));
             let _ = tx.send(r);
         });
@@ -2616,6 +2676,239 @@ impl App {
         self.recv_rx = Some(rx);
         self.status = "正在接收实例".to_owned();
     }
+    // ------------------------------------------------------------ P2P 联机
+
+    fn p2p_page(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect) {
+        let pad = 44.0;
+        let x = rect.left() + pad;
+        let avail = rect.width() - pad * 2.0;
+        let top = rect.top() + 38.0;
+        let cursor = ui.ctx().pointer_latest_pos();
+
+        p.text(
+            Pos2::new(x, top),
+            Align2::LEFT_TOP,
+            "P2P 联机",
+            FontId::proportional(26.0),
+            theme::TEXT,
+        );
+        p.text(
+            Pos2::new(x, top + 40.0),
+            Align2::LEFT_TOP,
+            "房间码连线 · 局域网世界映射到本机 · 顺手把 mod 和存档传过去",
+            FontId::proportional(12.0),
+            theme::TEXT_DIM,
+        );
+
+        let card_top = top + 78.0;
+        let card_h = (rect.bottom() - 44.0 - card_top).clamp(360.0, 470.0);
+        let left_w = (avail * 0.52).clamp(390.0, 540.0);
+        let right_x = x + left_w + 24.0;
+        let right_w = (rect.right() - pad - right_x).max(240.0);
+
+        // 左卡：创建房间
+        let left = Rect::from_min_size(Pos2::new(x, card_top), Vec2::new(left_w, card_h));
+        glass::glass(p, left, theme::RADIUS_LG, cursor);
+        glass::sheen(p, left);
+        let li = left.shrink(24.0);
+        p.text(Pos2::new(li.left(), li.top()), Align2::LEFT_TOP, "创建房间（房主）", FontId::proportional(15.5), theme::TEXT);
+        p.text(
+            Pos2::new(li.left(), li.top() + 26.0),
+            Align2::LEFT_TOP,
+            "游戏内对局域网开放后，填下面端口",
+            FontId::proportional(11.5), theme::TEXT_DIM,
+        );
+
+        let field = |y: f32, w: f32| Rect::from_min_size(Pos2::new(li.left(), y), Vec2::new(w, 36.0));
+        let motd_r = field(li.top() + 70.0, li.width() * 0.62);
+        let port_r = field(li.top() + 70.0, li.width() * 0.34).translate(Vec2::new(li.width() * 0.66, 0.0));
+        inline_input(ui, p, motd_r, &mut self.p2p_motd, "p2p-motd");
+        inline_input(ui, p, port_r, &mut self.p2p_port, "p2p-port");
+        p.text(Pos2::new(motd_r.left(), motd_r.top() - 12.0), Align2::LEFT_BOTTOM, "世界名", FontId::proportional(10.5), theme::TEXT_FAINT);
+        p.text(Pos2::new(port_r.left(), port_r.top() - 12.0), Align2::LEFT_BOTTOM, "LAN 端口", FontId::proportional(10.5), theme::TEXT_FAINT);
+
+        let start = Rect::from_min_size(Pos2::new(li.left(), motd_r.bottom() + 12.0), Vec2::new(li.width(), 38.0));
+        let hosting = self.p2p_host.is_some();
+        if primary_button(ui, p, start, if hosting { "房间已开放" } else { "开放房间" }, !hosting, "p2p-host") && !hosting {
+            self.start_p2p_host();
+        }
+
+        let code_y = start.bottom() + 24.0;
+        if let Some(host) = &self.p2p_host {
+            let room = host.room();
+            let code = room.code();
+            p.text(Pos2::new(li.left(), code_y), Align2::LEFT_TOP, "把这个房间码发给朋友", FontId::proportional(11.5), theme::TEXT_DIM);
+            let box_r = Rect::from_min_size(Pos2::new(li.left(), code_y + 22.0), Vec2::new(li.width() - 108.0, 38.0));
+            glass::well(p, box_r, theme::RADIUS_SM, false);
+            p.text(Pos2::new(box_r.left() + 12.0, box_r.center().y), Align2::LEFT_CENTER, &code, FontId::proportional(13.0), theme::ACCENT);
+            let copy = Rect::from_min_size(Pos2::new(box_r.right() + 8.0, box_r.top()), Vec2::new(100.0, 38.0));
+            if ghost_button(ui, p, copy, "复制", "p2p-copy") {
+                ui.ctx().copy_text(code);
+                self.status = "房间码已复制".to_owned();
+            }
+            p.text(
+                Pos2::new(li.left(), box_r.bottom() + 14.0),
+                Align2::LEFT_TOP,
+                "跨网时主机需要在路由器上转发这个房间端口",
+                FontId::proportional(11.0), theme::TEXT_FAINT,
+            );
+            let stop = Rect::from_min_size(Pos2::new(li.left(), li.bottom() - 38.0), Vec2::new(li.width(), 36.0));
+            if ghost_button(ui, p, stop, "关闭房间", "p2p-stop") {
+                self.p2p_host = None;
+                self.status = "房间已关闭".to_owned();
+            }
+        } else {
+            p.text(
+                Pos2::new(li.left(), code_y),
+                Align2::LEFT_TOP,
+                "开放房间后，朋友用房间码加入；\n他那边会自动出现一个「局域网世界」。",
+                FontId::proportional(11.5), theme::TEXT_FAINT,
+            );
+        }
+
+        // 右卡：加入 + 传文件
+        let right = Rect::from_min_size(Pos2::new(right_x, card_top), Vec2::new(right_w, card_h));
+        glass::glass(p, right, theme::RADIUS_LG, cursor);
+        glass::sheen(p, right);
+        let ri = right.shrink(24.0);
+        p.text(Pos2::new(ri.left(), ri.top()), Align2::LEFT_TOP, "加入房间（客人）", FontId::proportional(15.5), theme::TEXT);
+        p.text(Pos2::new(ri.left(), ri.top() + 26.0), Align2::LEFT_TOP, "贴房主给的房间码", FontId::proportional(11.5), theme::TEXT_DIM);
+
+        let room_r = Rect::from_min_size(Pos2::new(ri.left(), ri.top() + 62.0), Vec2::new(ri.width(), 38.0));
+        inline_input(ui, p, room_r, &mut self.p2p_room, "p2p-room");
+        if self.p2p_room.is_empty() {
+            p.text(Pos2::new(room_r.left() + 12.0, room_r.center().y), Align2::LEFT_CENTER, "192.168.1.9:12345#0421", FontId::proportional(12.0), theme::TEXT_FAINT);
+        }
+
+        let joining = self.p2p_rx.is_some();
+        let joined = self.p2p_guest.is_some();
+        let join_r = Rect::from_min_size(Pos2::new(ri.left(), room_r.bottom() + 12.0), Vec2::new(ri.width(), 38.0));
+        let can_join = !joining && !joined && !self.p2p_room.trim().is_empty();
+        if primary_button(ui, p, join_r, if joining { "连接中…" } else if joined { "已连接" } else { "加入房间" }, can_join, "p2p-join") && can_join {
+            self.start_p2p_join();
+        }
+
+        let info_y = join_r.bottom() + 22.0;
+        if let Some(guest) = &self.p2p_guest {
+            if let Some(lan) = &guest.lan {
+                p.text(Pos2::new(ri.left(), info_y), Align2::LEFT_TOP, "本地代理", FontId::proportional(11.0), theme::TEXT_FAINT);
+                p.text(
+                    Pos2::new(ri.left(), info_y + 18.0),
+                    Align2::LEFT_TOP,
+                    format!("{} → {}", guest.proxy_port.unwrap_or(0), lan.port),
+                    FontId::proportional(14.0), theme::ACCENT,
+                );
+            }
+            p.text(Pos2::new(ri.left(), info_y + 44.0), Align2::LEFT_TOP, "世界名", FontId::proportional(11.0), theme::TEXT_FAINT);
+            p.text(
+                Pos2::new(ri.left(), info_y + 62.0),
+                Align2::LEFT_TOP,
+                trim_note(&guest.lan.as_ref().map(|l| l.motd.clone()).unwrap_or_default(), 28),
+                FontId::proportional(13.0), theme::TEXT,
+            );
+            p.text(
+                Pos2::new(ri.left(), info_y + 88.0),
+                Align2::LEFT_TOP,
+                "打开 Minecraft → 多人游戏，世界会出现在局域网列表里",
+                FontId::proportional(11.0), theme::TEXT_FAINT,
+            );
+
+            let file_y = ri.bottom() - 132.0;
+            let send_r = Rect::from_min_size(Pos2::new(ri.left(), file_y), Vec2::new(ri.width(), 36.0));
+            inline_input(ui, p, send_r, &mut self.p2p_send, "p2p-send");
+            if self.p2p_send.is_empty() {
+                p.text(Pos2::new(send_r.left() + 12.0, send_r.center().y), Align2::LEFT_CENTER, "本地文件路径（mod / 存档 zip）", FontId::proportional(11.5), theme::TEXT_FAINT);
+            }
+            let go_r = Rect::from_min_size(Pos2::new(ri.left(), send_r.bottom() + 8.0), Vec2::new(ri.width(), 36.0));
+            let busy = self.p2p_file_rx.is_some();
+            let can_send = !busy && !self.p2p_send.trim().is_empty();
+            if primary_button(ui, p, go_r, if busy { "发送中…" } else { "发送文件" }, can_send, "p2p-send-go") && can_send {
+                self.start_p2p_send();
+            }
+            if let Some(prog) = &self.p2p_progress {
+                let done = prog.load(Ordering::Relaxed);
+                let bar = Rect::from_min_size(Pos2::new(ri.left(), go_r.bottom() + 12.0), Vec2::new(ri.width(), 5.0));
+                p.rect_filled(bar, egui::CornerRadius::same(2), theme::white(0.08));
+                let total = std::fs::metadata(self.p2p_send.trim()).map(|m| m.len()).unwrap_or(0);
+                let ratio = if total > 0 { (done as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 };
+                p.rect_filled(Rect::from_min_size(bar.min, Vec2::new(bar.width() * ratio, bar.height())), egui::CornerRadius::same(2), theme::ACCENT);
+                p.text(Pos2::new(ri.left(), bar.bottom() + 6.0), Align2::LEFT_TOP, human_size(done), FontId::proportional(10.5), theme::TEXT_FAINT);
+            }
+            let leave = Rect::from_min_size(Pos2::new(ri.left(), ri.bottom() - 34.0), Vec2::new(ri.width(), 32.0));
+            if ghost_button(ui, p, leave, "离开房间", "p2p-leave") {
+                self.p2p_guest = None;
+                self.p2p_progress = None;
+                self.status = "已离开房间".to_owned();
+            }
+        } else {
+            let tips = [
+                "1. 房主先进游戏开 LAN 世界",
+                "2. 填写端口，点「开放房间」",
+                "3. 复制房间码发给朋友",
+                "4. 朋友贴进来点「加入房间」",
+                "5. 连上后还能互传文件",
+            ];
+            let mut ty = info_y;
+            for t in tips {
+                p.text(Pos2::new(ri.left(), ty), Align2::LEFT_TOP, t, FontId::proportional(11.0), theme::TEXT_FAINT);
+                ty += 20.0;
+            }
+        }
+
+        if !self.p2p_error.is_empty() {
+            p.text(Pos2::new(x, left.bottom() + 12.0), Align2::LEFT_TOP, trim_note(&self.p2p_error, 90), FontId::proportional(11.5), theme::WARN);
+        }
+    }
+
+    fn start_p2p_host(&mut self) {
+        let port = self.p2p_port.trim().parse::<u16>().unwrap_or(25565);
+        let motd = if self.p2p_motd.trim().is_empty() { "CCL LAN".to_owned() } else { self.p2p_motd.trim().to_owned() };
+        let inbox = self.game_dir.join("instances").join("_联机接收");
+        let game_dir = self.game_dir.clone();
+        match p2p::Host::open(port, &motd, inbox, game_dir) {
+            Ok(host) => {
+                let code = host.room().code();
+                self.status = format!("房间已开放：{code}");
+                self.p2p_error.clear();
+                self.p2p_host = Some(host);
+            }
+            Err(e) => self.p2p_error = format!("{e:#}"),
+        }
+    }
+
+    fn start_p2p_join(&mut self) {
+        let code = self.p2p_room.trim().to_owned();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let r = p2p::Room::parse(&code)
+                .and_then(|room| p2p::Guest::join(&room))
+                .map_err(|e| format!("{e:#}"));
+            let _ = tx.send(r);
+        });
+        self.p2p_rx = Some(rx);
+        self.p2p_error.clear();
+        self.status = "正在连接房间".to_owned();
+    }
+
+    fn start_p2p_send(&mut self) {
+        let Some(guest) = self.p2p_guest.as_mut() else { return };
+        let path = PathBuf::from(self.p2p_send.trim());
+        let progress = Arc::new(AtomicU64::new(0));
+        let (tx, rx) = std::sync::mpsc::channel();
+        match guest.send_file(&path, Some(progress.clone())) {
+            Ok(()) => {
+                let note = format!("已发送 {}", path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                let _ = tx.send(Ok(note.clone()));
+                self.status = note;
+            }
+            Err(e) => {
+                let _ = tx.send(Err(format!("{e:#}")));
+            }
+        }
+        self.p2p_file_rx = Some(rx);
+        self.p2p_progress = Some(progress);
+    }
+
     // ------------------------------------------------------------ 日志
 
     fn logs_page(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect) {
@@ -2923,6 +3216,7 @@ enum Icon {
     Layers,
     User,
     Share,
+    Link,
     Lines,
     Sliders,
 }
@@ -2970,6 +3264,7 @@ fn nav_item(
         Icon::Layers => icon_layers(p, c, 16.0, color),
         Icon::User => icon_user(p, c, 16.0, color),
         Icon::Share => icon_share(p, c, 16.0, color),
+        Icon::Link => icon_link(p, c, 16.0, color),
         Icon::Lines => icon_lines(p, c, 16.0, color),
         Icon::Sliders => icon_sliders(p, c, 16.0, color),
     }
@@ -3456,6 +3751,37 @@ fn human_size(bytes: u64) -> String {
         return format!("{:.1} MB", b / KB / KB);
     }
     format!("{:.2} GB", b / KB / KB / KB)
+}
+
+fn icon_link(p: &egui::Painter, c: Pos2, s: f32, color: Color32) {
+    let stroke = Stroke::new(1.2, color);
+    let h = s * 0.34;
+    // 两个斜放的圆角环，互相扣住 —— 联机
+    p.line_segment(
+        [
+            Pos2::new(c.x - h * 0.8, c.y + h * 0.8),
+            Pos2::new(c.x + h * 0.55, c.y - h * 0.55),
+        ],
+        stroke,
+    );
+    p.line_segment(
+        [
+            Pos2::new(c.x - h * 0.55, c.y + h * 0.55),
+            Pos2::new(c.x + h * 0.8, c.y - h * 0.8),
+        ],
+        stroke,
+    );
+    for (ox, oy) in [(-h * 0.9, h * 0.9), (h * 0.9, -h * 0.9)] {
+        p.rect_stroke(
+            Rect::from_center_size(
+                Pos2::new(c.x + ox, c.y + oy),
+                Vec2::splat(s * 0.42),
+            ),
+            egui::CornerRadius::same(4),
+            stroke,
+            StrokeKind::Outside,
+        );
+    }
 }
 
 fn icon_share(p: &egui::Painter, c: Pos2, s: f32, color: Color32) {

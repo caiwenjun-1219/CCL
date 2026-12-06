@@ -287,6 +287,16 @@ pub fn post_form(url: &str, form: &[(&str, &str)]) -> Result<(u16, String)> {
     post_with(url, "application/x-www-form-urlencoded", &body, &[])
 }
 
+/// POST 二进制正文（multipart 上传用），返回响应文本。
+pub fn post_bytes(url: &str, ctype: &str, body: &[u8]) -> Result<String> {
+    let mut req = agent().post(url).set("Content-Type", ctype);
+    let resp = req.send(body).map_err(|e| match e {
+        ureq::Error::Status(_, r) => anyhow!("HTTP {}", r.status()),
+        other => anyhow!(other),
+    })?;
+    resp.into_string().map_err(|e| anyhow!(e))
+}
+
 /// POST JSON + 自定义头（XBL / XSTS 要 `x-xbl-contract-version`）。
 pub fn post_json_h(
     url: &str,
