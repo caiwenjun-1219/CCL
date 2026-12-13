@@ -1578,7 +1578,7 @@ setting:
   about: について
   aboutBmclDescription: BMCL APIは、中国本土のユーザーに便利なダウンロードを提供します
   aboutContributors: 🧑‍💻 コントリビューター 🧑‍💻
-  aboutDenoDescription: CCLはサーバーレスJavaScriptアプリケーション用のDeno Deployの手間のかかからないプラットフォームを活用しています
+  aboutCloudflareDescription: CCL はサーバーレス JavaScript アプリケーションに Cloudflare Workers を活用しています
   aboutLicense: MIT LICENSE
   aboutLicenseInfo: SignPath.ioが提供するWindows上の無料コード署名、SignPath Foundationによる証明書
   aboutSponsors: 😇 スポンサー 😇

@@ -1745,7 +1745,7 @@ setting:
     failed: Arka plan resmi ayarlanamadı
   aboutBmclDescription: BMCL API, Çin Anakarası'ndaki kullanıcılar için kolay indirmeler sağlar
   aboutContributors: 🧑‍💻 Katkıda Bulunanlar 🧑‍💻
-  aboutDenoDescription: CCL, sunucusuz JavaScript uygulamaları için Deno Deploy'un sorunsuz platformundan yararlanır
+  aboutCloudflareDescription: CCL, sunucusuz JavaScript uygulamaları için Cloudflare Workers'ı kullanır
   aboutLicense: MIT LİSANSI
   aboutLicenseInfo: Windows'ta ücretsiz kod imzalama SignPath.io tarafından, sertifika ise SignPath Foundation tarafından sağlanmaktadır
   aboutSponsors: 😇 Sponsorlar 😇

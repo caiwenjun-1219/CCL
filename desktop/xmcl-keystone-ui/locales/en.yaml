@@ -2268,7 +2268,7 @@ setting:
   about: About
   aboutBmclDescription: BMCL API provides convenient downloads for users in Chinese Mainland
   aboutContributors: 🧑‍💻 Contributors 🧑‍💻
-  aboutDenoDescription: CCL leverages Deno Deploy's hassle-free platform for serverless JavaScript applications
+  aboutCloudflareDescription: CCL leverages Cloudflare Workers for its serverless JavaScript applications
   aboutLauncherNotice: NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
   aboutLicense: MIT LICENSE
   aboutLicenseInfo: Free code signing on Windows provided by SignPath.io, certificate by SignPath Foundation

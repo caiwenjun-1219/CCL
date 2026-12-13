@@ -76,7 +76,7 @@ i18n lokalizációs fejlesztőknek kérjük kövessétek az [Első lépések a l
 
 | [![](https://github.com/DGP-Studio/Snap.Hutao/assets/10614984/73ae8b90-f3c7-4033-b2b7-f4126331ce66)](https://signpath.io/) | Ingyenes kódaláírás Windows-on a [SignPath.io](https://signpath.io/) biztosításával, tanúsítvány a [SignPath Foundation](https://signpath.org/)-től |
 | :----------------------------------------------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------: |
-| [![](https://deno.com/images/deno_logo_4.gif)](https://deno.com/deploy) | [Deno Deploy](https://deno.com/deploy), XMCL a problémamentes platformját használja serverless JavaScript alkalmazásokhoz. A [Deno](https://deno.com/) biztosítja   |
+| [![](../assets/cloudflare.svg)](https://workers.cloudflare.com/) | [Cloudflare Workers](https://workers.cloudflare.com/), CCL a problémamentes platformját használja serverless JavaScript alkalmazásokhoz. A [Cloudflare](https://www.cloudflare.com/) biztosítja   |
 | [![](assets/EdgeOne.png)](https://edgeone.ai/) | [Legjobb Ázsiai CDN, Edge és Biztonsági Megoldások - Tencent EdgeOne](https://edgeone.ai/), a CDN gyorsítást és biztonsági védelmet ehhez a projekthez a Tencent EdgeOne szponzorálja. |
 
 ### Szponzor (AFDIAN)

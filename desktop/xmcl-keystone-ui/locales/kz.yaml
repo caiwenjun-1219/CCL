@@ -1482,7 +1482,7 @@ setting:
   about: Туралы
   aboutBmclDescription: BMCL API қытай материктік пайдаланушылар үшін ыңғайлы жүктемелерді ұсынады
   aboutContributors: 🧑‍💻 Ымдастырушылар 🧑‍💻
-  aboutDenoDescription: CCL серверсіз JavaScript қосымшалары үшін Deno Deploy-ның қиындықсыз платформасын пайдаланады
+  aboutCloudflareDescription: CCL серверсіз JavaScript қосымшалары үшін Cloudflare Workers пайдаланады
   aboutLicense: MIT LICENSE
   aboutLicenseInfo: Windows-та SignPath.io ұсынған тегін коды имзалау, SignPath Foundation сертификаты
   aboutSponsors: 😇 Демеушілер 😇

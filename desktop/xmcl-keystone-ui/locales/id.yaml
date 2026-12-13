@@ -1675,7 +1675,7 @@ setting:
   about: Tentang
   aboutBmclDescription: BMCL API menyediakan unduhan yang nyaman bagi pengguna di Tiongkok Daratan
   aboutContributors: 🧑‍💻 Kontributor 🧑‍💻
-  aboutDenoDescription: CCL memanfaatkan platform bebas repot Deno Deploy untuk aplikasi JavaScript serverless
+  aboutCloudflareDescription: CCL memanfaatkan Cloudflare Workers untuk aplikasi JavaScript serverless
   aboutLicense: LISENSI MIT
   aboutLicenseInfo: Penandatanganan kode gratis di Windows disediakan oleh SignPath.io, sertifikat oleh SignPath Foundation
   aboutSponsors: 😇 Sponsor 😇

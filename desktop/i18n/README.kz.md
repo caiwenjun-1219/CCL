@@ -67,7 +67,7 @@ i18n локализация әзірлеушісі үшін [Локализац�
 
 | [![](https://github.com/DGP-Studio/Snap.Hutao/assets/10614984/73ae8b90-f3c7-4033-b2b7-f4126331ce66)](https://www.netlify.com/) | Windows жүйесінде тегін кодқа қол қою [SignPath.io](https://signpath.io/), [SignPath Foundation] сертификаты(https://signpath.org/) қамтамасыз етеді. |
 | :----------------------------------------------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------: |
-| [![](https://deno.com/images/deno_logo_4.gif)](https://deno.com/deploy) | [Deno Deploy](https://deno.com/deploy), XMCL серверсіз JavaScript қолданбалары үшін қиындықсыз платформасын пайдаланады. Берген [Deno](https://deno.com/)   |
+| [![](../assets/cloudflare.svg)](https://workers.cloudflare.com/) | [Cloudflare Workers](https://workers.cloudflare.com/), CCL серверсіз JavaScript қолданбалары үшін қиындықсыз платформасын пайдаланады. Берген [Cloudflare](https://www.cloudflare.com/)   |
 
 ### ДЕМЕУШІ (AFDIAN)
 

@@ -1588,7 +1588,7 @@ setting:
   about: O launcherze
   aboutBmclDescription: BMCL API zapewnia wygodne pobieranie dla chińskich użytkowników
   aboutContributors: 🧑‍💻 Współpracownicy 🧑‍💻
-  aboutDenoDescription: CCL wykorzystuje bezproblemową platformę Deno Deploy dla bezserwerowych aplikacji JavaScript
+  aboutCloudflareDescription: CCL wykorzystuje Cloudflare Workers do bezserwerowych aplikacji JavaScript
   aboutLauncherNotice: NIE JEST TO OFICJALNY PRODUKT MINECRAFT. NIE ZATWIERDZONY ANI NIE POWIĄZANY Z MOJANG LUB MICROSOFT.
   aboutLicense: LICENCJA MIT
   aboutLicenseInfo: Bezpłatne podpisywanie kodu w systemie Windows dostarczone przez SignPath.io, certyfikat SignPath Foundation

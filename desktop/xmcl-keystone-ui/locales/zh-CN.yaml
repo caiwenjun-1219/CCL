@@ -2182,7 +2182,7 @@ setting:
   about: 关于
   aboutBmclDescription: BMCL API 为中国地区用户提供便捷的下载服务
   aboutContributors: 🧑‍💻 贡献者 🧑‍💻
-  aboutDenoDescription: CCL 使用 Deno Deploy 提供的无服务器 JavaScript 应用平台
+  aboutCloudflareDescription: CCL 使用 Cloudflare Workers 提供的无服务器 JavaScript 应用平台
   aboutLicense: MIT 许可证
   aboutLicenseInfo: 感谢 SignPath.io 提供免费的 Windows 代码签名
   aboutSponsors: 😇 赞助商 😇

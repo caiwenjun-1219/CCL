@@ -134,7 +134,7 @@ For i18n localization developer, please follow [Getting Started with Localizatio
 
 | [![](https://github.com/DGP-Studio/Snap.Hutao/assets/10614984/73ae8b90-f3c7-4033-b2b7-f4126331ce66)](https://signpath.io/) | Free code signing on Windows provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) |
 | :----------------------------------------------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------: |
-| [![](https://deno.com/images/deno_logo_4.gif)](https://deno.com/deploy) | [Deno Deploy](https://deno.com/deploy), XMCL leverage its hassle-free platform for serverless JavaScript applications. Provided by [Deno](https://deno.com/)   |
+| [![](assets/cloudflare.svg)](https://workers.cloudflare.com/) | [Cloudflare Workers](https://workers.cloudflare.com/), CCL leverages its hassle-free platform for serverless JavaScript applications. Provided by [Cloudflare](https://www.cloudflare.com/)   |
 | [![](assets/EdgeOne.png)](https://edgeone.ai/) | [Best Asian CDN, Edge, and Secure Solutions - Tencent EdgeOne](https://edgeone.ai/),CDN acceleration and security protection for this project are sponsored by Tencent EdgeOne. |
 
 ### Sponsor (AFDIAN)

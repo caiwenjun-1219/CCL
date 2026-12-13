@@ -1523,7 +1523,7 @@ setting:
   about: عن
   aboutBmclDescription: يوفر BMCL API تنزيلات مريحة للمستخدمين في البر الرئيسي الصيني
   aboutContributors: 🧑‍💻 المساهمون 🧑‍💻
-  aboutDenoDescription: تستفيد CCL من منصة Deno Deploy الخالية من المتاعب لتطبيقات JavaScript بدون خادم
+  aboutCloudflareDescription: تستفيد CCL من Cloudflare Workers لتطبيقات JavaScript بدون خادم
   aboutLicense: رخصة معهد ماساتشوستس للتكنولوجيا
   aboutLicenseInfo: توقيع رمز مجاني على Windows مقدم من SignPath.io، وشهادة من SignPath Foundation
   aboutSponsors: 😇 الرعاة 😇

@@ -1482,7 +1482,7 @@ setting:
   about: Di
   aboutBmclDescription: L'API BMCL fornisce download convenienti per gli utenti nella Cina continentale
   aboutContributors: 🧑‍💻 Collaboratori 🧑‍💻
-  aboutDenoDescription: CCL sfrutta la piattaforma semplice di Deno Deploy per applicazioni JavaScript senza server
+  aboutCloudflareDescription: CCL sfrutta Cloudflare Workers per applicazioni JavaScript senza server
   aboutLicense: MIT LICENSE
   aboutLicenseInfo: Firma del codice gratuita su Windows fornita da SignPath.io, certificato dalla SignPath Foundation
   aboutSponsors: 😇 Sponsor 😇

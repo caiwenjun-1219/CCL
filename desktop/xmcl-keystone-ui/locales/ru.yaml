@@ -1375,7 +1375,7 @@ setting:
   about: О
   aboutBmclDescription: BMCL API предоставляет удобные загрузки для пользователей материка
   aboutContributors: 🧑‍💻 Участники 🧑‍💻
-  aboutDenoDescription: CCL использует серверную платформу Deno Deploy для приложений JavaScript
+  aboutCloudflareDescription: CCL использует Cloudflare Workers для бессерверных JavaScript-приложений
   aboutLicense: Лицензия MIT
   aboutLicenseInfo: Благодарим SignPath.io за бесплатную подпись кода Windows
   aboutSponsors: 😇 Спонсоры 😇

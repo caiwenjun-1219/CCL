@@ -134,24 +134,24 @@
               <div class="text-caption mt-1 opacity-80">{{ t('setting.aboutLicenseInfo') }}</div>
             </div>
 
-            <!-- Deno -->
+            <!-- Cloudflare Workers -->
             <div class="sponsor-card d-flex flex-column align-center text-center pa-4">
               <a
-                href="https://deno.com/deploy"
+                href="https://workers.cloudflare.com/"
                 target="_blank"
                 class="sponsor-logo-link mb-3"
-                aria-label="Deno Deploy"
+                aria-label="Cloudflare Workers"
               >
                 <v-img
-                  src="https://deno.com/images/deno_logo_4.gif"
+                  :src="cloudflareLogo"
                   max-width="120"
                   height="32"
                   contain
-                  alt="Deno"
+                  alt="Cloudflare Workers"
                 ></v-img>
               </a>
               <div class="text-caption mt-1 opacity-80">
-                {{ t('setting.aboutDenoDescription') }}
+                {{ t('setting.aboutCloudflareDescription') }}
               </div>
             </div>
 
@@ -195,6 +195,7 @@ import { injection } from '@/util/inject'
 import useSWRV from 'swrv'
 import { useId } from 'vue'
 import logo from '../assets/logo.webp'
+import cloudflareLogo from '../assets/cloudflare.svg'
 
 const env = injection(kEnvironment)
 const flights = injection(kFlights)

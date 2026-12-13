@@ -1675,7 +1675,7 @@ setting:
   about: के बारे में
   aboutBmclDescription: BMCL API चीनी मुख्य भूमि के उपयोगकर्ताओं के लिए सुविधाजनक डाउनलोड प्रदान करता है
   aboutContributors: 🧑‍💻 योगदानकर्ता 🧑‍💻
-  aboutDenoDescription: CCL Deno Deploy के सरल प्लेटफॉर्म का उपयोग करता है
+  aboutCloudflareDescription: CCL सर्वरलेस JavaScript अनुप्रयोगों के लिए Cloudflare Workers का उपयोग करता है
   aboutLicense: MIT लाइसेंस
   aboutLicenseInfo: विंडोज पर मुफ्त कोड हस्ताक्षर SignPath.io द्वारा प्रदान किया गया है, प्रमाणपत्र SignPath Foundation द्वारा प्रदान किया गया है
   aboutSponsors: 😇 प्रायोजक 😇

@@ -1673,7 +1673,7 @@ setting:
   about: حول البرنامج
   aboutBmclDescription: خدمة BMCL API بتوفر تنزيلات سريعة للمستخدمين في الصين
   aboutContributors: 🧑‍💻 المساهمون 🧑‍💻
-  aboutDenoDescription: CCL بيستخدم منصة Deno Deploy المستقرة لتشغيل تطبيقات الجافا سكريبت بدون خوادم
+  aboutCloudflareDescription: CCL بيستخدم Cloudflare Workers لتطبيقات الجافا سكريبت بدون خوادم
   aboutLicense: ترخيص MIT
   aboutLicenseInfo: توقيع كود مجاني على ويندوز مقدم من SignPath.io، والشهادة من SignPath Foundation
   aboutSponsors: 😇 الداعمون والرعاة 😇

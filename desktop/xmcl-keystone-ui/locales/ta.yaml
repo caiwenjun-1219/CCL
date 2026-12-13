@@ -1675,7 +1675,7 @@ setting:
   about: பற்றி
   aboutBmclDescription: சீன நிலப்பரப்பில் உள்ள பயனர்களுக்கு வசதியான பதிவிறக்கங்களை BMCL API வழங்குகிறது
   aboutContributors: 🧑‍💻 பங்களிப்பாளர்கள் 🧑‍💻
-  aboutDenoDescription: சேவையகமற்ற ஜாவாஸ்கிரிப்ட் பயன்பாடுகளுக்காக Deno Deploy இன் எளிதான தளத்தை CCL பயன்படுத்துகிறது
+  aboutCloudflareDescription: சேவையகமற்ற ஜாவாஸ்கிரிப்ட் பயன்பாடுகளுக்காக CCL Cloudflare Workers ஐப் பயன்படுத்துகிறது
   aboutLicense: எம்ஐடி உரிமம் (MIT LICENSE)
   aboutLicenseInfo: விண்டோஸில் இலவச குறியீடு கையொப்பமிடுதல் SignPath.io வழங்குகிறது, சான்றிதழ் SignPath அறக்கட்டளையால் வழங்கப்படுகிறது
   aboutSponsors: 😇 ஸ்பான்சர்கள் 😇
