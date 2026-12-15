@@ -1483,6 +1483,7 @@ setting:
   aboutBmclDescription: BMCL API қытай материктік пайдаланушылар үшін ыңғайлы жүктемелерді ұсынады
   aboutContributors: 🧑‍💻 Ымдастырушылар 🧑‍💻
   aboutCloudflareDescription: CCL серверсіз JavaScript қосымшалары үшін Cloudflare Workers пайдаланады
+  aboutAffiliationNotice: CCL is a sub-project of YunyanDu Server
   aboutLicense: MIT LICENSE
   aboutLicenseInfo: Windows-та SignPath.io ұсынған тегін коды имзалау, SignPath Foundation сертификаты
   aboutSponsors: 😇 Демеушілер 😇

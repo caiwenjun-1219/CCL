@@ -1749,6 +1749,7 @@ setting:
   aboutBmclDescription: BMCL API 為中國地區用戶提供便捷嘅下載服務
   aboutContributors: 🧑‍💻 貢獻者 🧑‍💻
   aboutCloudflareDescription: CCL 使用 Cloudflare Workers 平台提供嘅無伺服器 JavaScript 應用程式
+  aboutAffiliationNotice: CCL 是雲檐渡伺服器嘅從屬項目
   aboutLicense: MIT 授權
   aboutLicenseInfo: Windows 代碼簽名由 SignPath.io 免費提供，簽署人為 SignPath Foundation
   aboutSponsors: 😇 贊助商 😇

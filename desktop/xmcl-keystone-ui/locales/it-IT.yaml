@@ -1483,6 +1483,7 @@ setting:
   aboutBmclDescription: L'API BMCL fornisce download convenienti per gli utenti nella Cina continentale
   aboutContributors: 🧑‍💻 Collaboratori 🧑‍💻
   aboutCloudflareDescription: CCL sfrutta Cloudflare Workers per applicazioni JavaScript senza server
+  aboutAffiliationNotice: CCL is a sub-project of YunyanDu Server
   aboutLicense: MIT LICENSE
   aboutLicenseInfo: Firma del codice gratuita su Windows fornita da SignPath.io, certificato dalla SignPath Foundation
   aboutSponsors: 😇 Sponsor 😇

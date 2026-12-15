@@ -1579,6 +1579,7 @@ setting:
   aboutBmclDescription: BMCL APIは、中国本土のユーザーに便利なダウンロードを提供します
   aboutContributors: 🧑‍💻 コントリビューター 🧑‍💻
   aboutCloudflareDescription: CCL はサーバーレス JavaScript アプリケーションに Cloudflare Workers を活用しています
+  aboutAffiliationNotice: CCL is a sub-project of YunyanDu Server
   aboutLicense: MIT LICENSE
   aboutLicenseInfo: SignPath.ioが提供するWindows上の無料コード署名、SignPath Foundationによる証明書
   aboutSponsors: 😇 スポンサー 😇

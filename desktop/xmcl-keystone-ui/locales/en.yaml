@@ -2269,6 +2269,7 @@ setting:
   aboutBmclDescription: BMCL API provides convenient downloads for users in Chinese Mainland
   aboutContributors: 🧑‍💻 Contributors 🧑‍💻
   aboutCloudflareDescription: CCL leverages Cloudflare Workers for its serverless JavaScript applications
+  aboutAffiliationNotice: CCL is a sub-project of YunyanDu Server
   aboutLauncherNotice: NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
   aboutLicense: MIT LICENSE
   aboutLicenseInfo: Free code signing on Windows provided by SignPath.io, certificate by SignPath Foundation

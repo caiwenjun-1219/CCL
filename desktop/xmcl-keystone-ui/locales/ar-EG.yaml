@@ -1674,6 +1674,7 @@ setting:
   aboutBmclDescription: خدمة BMCL API بتوفر تنزيلات سريعة للمستخدمين في الصين
   aboutContributors: 🧑‍💻 المساهمون 🧑‍💻
   aboutCloudflareDescription: CCL بيستخدم Cloudflare Workers لتطبيقات الجافا سكريبت بدون خوادم
+  aboutAffiliationNotice: CCL is a sub-project of YunyanDu Server
   aboutLicense: ترخيص MIT
   aboutLicenseInfo: توقيع كود مجاني على ويندوز مقدم من SignPath.io، والشهادة من SignPath Foundation
   aboutSponsors: 😇 الداعمون والرعاة 😇

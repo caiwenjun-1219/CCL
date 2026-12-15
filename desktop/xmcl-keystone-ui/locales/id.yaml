@@ -1676,6 +1676,7 @@ setting:
   aboutBmclDescription: BMCL API menyediakan unduhan yang nyaman bagi pengguna di Tiongkok Daratan
   aboutContributors: 🧑‍💻 Kontributor 🧑‍💻
   aboutCloudflareDescription: CCL memanfaatkan Cloudflare Workers untuk aplikasi JavaScript serverless
+  aboutAffiliationNotice: CCL is a sub-project of YunyanDu Server
   aboutLicense: LISENSI MIT
   aboutLicenseInfo: Penandatanganan kode gratis di Windows disediakan oleh SignPath.io, sertifikat oleh SignPath Foundation
   aboutSponsors: 😇 Sponsor 😇

@@ -1746,6 +1746,7 @@ setting:
   aboutBmclDescription: BMCL API, Çin Anakarası'ndaki kullanıcılar için kolay indirmeler sağlar
   aboutContributors: 🧑‍💻 Katkıda Bulunanlar 🧑‍💻
   aboutCloudflareDescription: CCL, sunucusuz JavaScript uygulamaları için Cloudflare Workers'ı kullanır
+  aboutAffiliationNotice: CCL is a sub-project of YunyanDu Server
   aboutLicense: MIT LİSANSI
   aboutLicenseInfo: Windows'ta ücretsiz kod imzalama SignPath.io tarafından, sertifika ise SignPath Foundation tarafından sağlanmaktadır
   aboutSponsors: 😇 Sponsorlar 😇

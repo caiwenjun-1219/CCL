@@ -1376,6 +1376,7 @@ setting:
   aboutBmclDescription: BMCL API предоставляет удобные загрузки для пользователей материка
   aboutContributors: 🧑‍💻 Участники 🧑‍💻
   aboutCloudflareDescription: CCL использует Cloudflare Workers для бессерверных JavaScript-приложений
+  aboutAffiliationNotice: CCL is a sub-project of YunyanDu Server
   aboutLicense: Лицензия MIT
   aboutLicenseInfo: Благодарим SignPath.io за бесплатную подпись кода Windows
   aboutSponsors: 😇 Спонсоры 😇

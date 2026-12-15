@@ -27,8 +27,11 @@
             <div class="text-caption font-weight-medium">{{ t('setting.aboutLicense') }}</div>
           </div>
         </div>
-        <div class="text-caption opacity-70 mb-6">
+        <div class="text-caption opacity-70 mb-2">
           {{ t('setting.aboutLauncherNotice') }}
+        </div>
+        <div class="text-caption opacity-70 mb-6">
+          {{ t('setting.aboutAffiliationNotice') }}
         </div>
 
         <!-- Debug Info Box -->

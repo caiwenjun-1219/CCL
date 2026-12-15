@@ -1676,6 +1676,7 @@ setting:
   aboutBmclDescription: BMCL API cung cấp các bản tải xuống thuận tiện cho người dùng tại Trung Quốc Đại Lục
   aboutContributors: 🧑‍💻 Những người đóng góp 🧑‍💻
   aboutCloudflareDescription: CCL tận dụng Cloudflare Workers cho các ứng dụng JavaScript không máy chủ (serverless)
+  aboutAffiliationNotice: CCL is a sub-project of YunyanDu Server
   aboutLicense: GIẤY PHÉP MIT
   aboutLicenseInfo: Ký mã Windows miễn phí được cung cấp bởi SignPath.io, chứng chỉ bởi SignPath Foundation
   aboutSponsors: 😇 Nhà tài trợ 😇
