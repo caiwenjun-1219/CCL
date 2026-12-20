@@ -309,5 +309,5 @@ pub fn refresh(refresh_token: &str) -> Result<Login> {
 
 /// 打开系统浏览器去输码。
 pub fn open_browser(uri: &str) {
-    let _ = std::process::Command::new("explorer").arg(uri).spawn();
+    crate::platform::open(uri);
 }

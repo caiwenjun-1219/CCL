@@ -2,29 +2,54 @@
 
 液态玻璃风格的 Minecraft 启动器。只负责「启动」和「补文件」，游戏本体是官方客户端。
 
-> 0.2.0 是当前版本（加入手机双向传与 P2P 联机），只提供 Windows x64 构建。它和主线的 CCL 桌面端
-> （Electron + XMCL）是两条线：这个更轻（单个 exe，约 10 MB），功能也少。
+> 0.2.0 是当前版本（加入手机双向传与 P2P 联机），提供 Windows x64、Linux x64、
+> macOS x64 / arm64 四个构建。它和主线的 CCL 桌面端（Electron + XMCL）是两条线：
+> 这个更轻（单个可执行文件，约 10 MB），功能也少。
 >
 > 源码在 CCL 主仓库的 `launcher/` 目录下，发布走 `launcher-v*` 标签。
 
 ## 下载
 
 到 [CCL Releases](https://github.com/caiwenjun-1219/CCL/releases?q=launcher) 里
-`launcher-v*` 开头的那个版本下 `CCL-Launcher-<版本>-win-x64.exe`，双击就能跑，
-不需要安装。旁边有同名 `.sha256` 可以核对：
+`launcher-v*` 开头的版本，按系统挑一个：
 
-```powershell
+| 系统 | 文件 | 用法 |
+|---|---|---|
+| Windows 10/11 x64 | `CCL-Launcher-<版本>-win-x64.exe` | 双击运行，免安装 |
+| Linux x64 | `CCL-Launcher-<版本>-linux-x64.tar.gz` | 解压后 `./CCL-Launcher-*` |
+| macOS x64 / arm64 | `CCL-Launcher-<版本>-macos-<架构>.zip` | 解压后运行；首次需右键打开 |
+
+旁边有同名 `.sha256` 可以核对：
+
+```bash
+# Windows (PowerShell)
 Get-FileHash .\CCL-Launcher-0.2.0-win-x64.exe -Algorithm SHA256
+
+# Linux / macOS
+sha256sum CCL-Launcher-0.2.0-linux-x64.tar.gz
+shasum -a 256 CCL-Launcher-0.2.0-macos-arm64.zip
 ```
 
-首次启动会在 exe 旁边建 `game/`，第一次启动某个版本时自动下载客户端、库和资源。
-Java 没装也没关系，设置页能一键下载。
+首次启动会在程序旁边建 `game/`，第一次启动某个版本时自动下载客户端、库和资源。
+Java 没装也没关系，设置页能一键下载（Windows / Linux 是 zip，macOS 是 tar.gz，
+都来自 Adoptium）。
+
+平台差异只有两处：Linux / macOS 的 aria2 加速优先用系统里的 `aria2c`
+（`apt install aria2` / `brew install aria2`），没装就自动退回内置多线程下载；
+macOS 的窗口和链接用系统 `open` 打开，其余逻辑四端共用。
 
 ## 从源码构建
 
 ```bash
 cd launcher            # 在 CCL 仓库根目录下
-cargo build --release  # 产物在 launcher/target/release/ccl-launcher.exe
+cargo build --release  # 产物在 launcher/target/release/ccl-launcher[.exe]
+```
+
+Linux 需要先装 X11 / Wayland 头文件：
+
+```bash
+sudo apt install pkg-config libx11-dev libxrandr-dev libxi-dev \
+  libxcursor-dev libxkbcommon-dev libwayland-dev libudev-dev
 ```
 
 ## 运行

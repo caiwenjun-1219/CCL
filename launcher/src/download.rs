@@ -642,8 +642,12 @@ fn materialize(game_dir: &Path, id: &str, meta: &Value, prog: &Arc<Progress>) ->
             if !rules_allow(lib.get("rules")) {
                 continue;
             }
-            // 1.12 及更早的版本把 dll 放在 classifier 里，启动前要解压
-            if let Some(nat) = lib.pointer("/downloads/classifiers/natives-windows") {
+            // 1.12 及更早的版本把原生库放在 classifier 里，启动前要解压
+            let nat_key = format!(
+                "/downloads/classifiers/{}",
+                crate::platform::native_classifier()
+            );
+            if let Some(nat) = lib.pointer(&nat_key) {
                 if let (Some(url), Some(path)) = (nat["url"].as_str(), nat["path"].as_str()) {
                     let dest = game_dir.join("libraries").join(path);
                     if seen.insert(dest.clone()) {
@@ -888,12 +892,12 @@ fn rules_allow(rules: Option<&Value>) -> bool {
 fn rule_matches(rule: &Value) -> bool {
     if let Some(os) = rule.get("os") {
         if let Some(name) = os.get("name").and_then(Value::as_str) {
-            if name != "windows" {
+            if name != crate::platform::OS_NAME {
                 return false;
             }
         }
         if let Some(arch) = os.get("arch").and_then(Value::as_str) {
-            if arch != "x86_64" {
+            if arch != crate::platform::MC_ARCH {
                 return false;
             }
         }

@@ -352,7 +352,9 @@ fn prepare_natives(game_dir: &Path, chain: &[Value], vdir: &Path) {
             if !rules_allow(lib.get("rules")) {
                 continue;
             }
-            let Some(nat) = lib.pointer("/downloads/classifiers/natives-windows") else {
+            let Some(nat) = lib
+                .pointer(&format!("/downloads/classifiers/{}", crate::platform::native_classifier()))
+            else {
                 continue;
             };
             let Some(path) = nat["path"].as_str() else {
@@ -433,10 +435,10 @@ impl Ctx<'_> {
         };
         s.replace("${natives_directory}", &natives)
             .replace("${library_directory}", &lib_dir)
-            .replace("${classpath_separator}", ";")
+            .replace("${classpath_separator}", crate::platform::CLASSPATH_SEP)
             .replace("${launcher_name}", "CCL")
             .replace("${launcher_version}", env!("CARGO_PKG_VERSION"))
-            .replace("${classpath}", &self.cp.join(";"))
+            .replace("${classpath}", &self.cp.join(crate::platform::CLASSPATH_SEP))
             .replace("${auth_player_name}", &self.player_name)
             .replace("${version_name}", &self.spec.version)
             .replace("${game_directory}", &self.instance.display().to_string())
@@ -496,13 +498,13 @@ fn rules_allow(rules: Option<&Value>) -> bool {
 fn rule_matches(rule: &Value) -> bool {
     if let Some(os) = rule.get("os") {
         if let Some(name) = os.get("name").and_then(Value::as_str) {
-            if name != "windows" {
+            if name != crate::platform::OS_NAME {
                 return false;
             }
         }
         if let Some(arch) = os.get("arch").and_then(Value::as_str) {
-            // 只跑 64 位；json 里 x86 指的是 32 位
-            if arch != "x86_64" {
+            // 官方 JSON 里只有 x86 / x86_64，arm64 Mac 按 x86_64 走 Rosetta
+            if arch != crate::platform::MC_ARCH {
                 return false;
             }
         }

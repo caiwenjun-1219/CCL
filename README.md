@@ -3,7 +3,7 @@
 Minecraft 启动器，两条产品线：
 
 - **桌面端（主线）**：基于 **Electron + Vue（XMCL 内核）**，Windows / macOS / Linux 三端同源，另有 Android 版。功能齐全 —— 实例管理、模组双源、联机大厅、账号中心都在这里。
-- **自研版**：`launcher/` 目录下从零用 **Rust + egui** 写的轻量启动器，单文件免安装（约 10 MB），只做「启动」和「补文件」，游戏本体仍是官方客户端。目前只有 Windows x64，功能比主线精简。
+- **自研版**：`launcher/` 目录下从零用 **Rust + egui** 写的轻量启动器，单文件免安装（约 10 MB），只做「启动」和「补文件」，游戏本体仍是官方客户端。桌面端覆盖 Windows / Linux / macOS，另有 `android/` 下参考 FCL 启动链路的 Android 版。
 
 > 早期用 Tauri 2 + React 写的 1.0.x 版本（PCL2 / HMCL / 原版三套界面）已于 2026-11-27 从 `main` 移除，源码可在该日期之前的提交里找回；安装包仍保留在 Releases。
 
@@ -24,6 +24,9 @@ Minecraft 启动器，两条产品线：
 | 平台 | 文件 |
 |---|---|
 | Windows x64 | `CCL-Launcher-<版本>-win-x64.exe`（免安装，双击即用） |
+| Linux x64 | `CCL-Launcher-<版本>-linux-x64.tar.gz` |
+| macOS x64 / arm64 | `CCL-Launcher-<版本>-macos-<架构>.zip` |
+| Android arm64 | `android/` 下的 Kotlin 工程；JRE 运行时另备（见 `android/README.md`） |
 
 自研版的发布标签是 `launcher-v*`，和主线的 `v*` 分开：<https://github.com/caiwenjun-1219/CCL/releases?q=launcher>
 
@@ -52,10 +55,12 @@ CCL/
 │   ├── xmcl-electron-app/      # 主进程 / 打包脚本（build.ts + electron-builder）
 │   ├── xmcl-runtime/           # 启动器运行时（账户、实例、启动）
 │   └── packages/               # @xmcl/* 底层库（user / install / modrinth…）
-├── launcher/                   # 自研版启动器（Rust + egui，单 exe，约 3600 行）
+├── launcher/                   # 自研版启动器桌面端（Rust + egui）
+│   └── src/platform.rs         # 三平台差异收拢（路径 / 规则 / natives / Java / aria2）
+├── android/                    # 自研版 Android 端（Kotlin + JNI，参考 FCL 启动链路）
 ├── website/                    # 官网静态站（Python 生成 + wrangler 部署）
 ├── cloud-worker/               # 早期 Tauri 版的云控后端（Cloudflare Worker，现网仍在跑）
-└── .github/workflows/          # desktop-linux / desktop-mac / desktop-win / launcher-windows
+└── .github/workflows/          # desktop-{linux,mac,win} / launcher-release
 ```
 
 ## 构建

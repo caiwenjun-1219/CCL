@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use crate::http;
 
 /// 官方 Windows 构建，静态链接，解出来只有一个 exe。
+#[cfg(target_os = "windows")]
 const ARIA2_ZIP: &str =
     "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip";
 
@@ -34,6 +35,11 @@ pub fn init(root: &Path) {
     let _ = ROOT.set(root.to_path_buf());
 }
 
+/// 启动器根目录，platform 模块找 Windows 版 aria2c 时用。
+pub fn root_dir() -> &'static Path {
+    ROOT.get().map(|p| p.as_path()).unwrap_or_else(|| Path::new("."))
+}
+
 /// 懒启动；失败过就一直返回 None，不再反复重试拖慢下载。
 ///
 /// 配了代理时直接不用 aria2：aria2 走 HTTP 代理请求 HTTPS 会握手失败
@@ -47,43 +53,48 @@ pub fn get() -> Option<&'static Aria2> {
 }
 
 impl Aria2 {
-    fn exe_path() -> PathBuf {
-        let root = ROOT.get().cloned().unwrap_or_else(|| PathBuf::from("."));
-        root.join("runtime").join("aria2").join("aria2c.exe")
-    }
-
-    /// 找不到 exe 就下官方包解出来。
+    /// 找不到 exe 就下官方包解出来（仅 Windows）；Linux / macOS 用系统 aria2c。
     fn ensure_exe() -> Result<PathBuf> {
-        let exe = Self::exe_path();
-        if exe.is_file() {
+        if let Some(exe) = crate::platform::aria2_command() {
             return Ok(exe);
         }
-        let dir = exe.parent().ok_or_else(|| anyhow!("路径异常"))?.to_path_buf();
-        std::fs::create_dir_all(&dir)?;
 
-        let zip_path = dir.join("aria2.zip");
-        // 两兆多的包，走内置下载器就够；这里不能递归调 aria2
-        http::download_direct(ARIA2_ZIP, &zip_path, 0)?;
+        #[cfg(not(target_os = "windows"))]
+        {
+            bail!("系统里没有 aria2c，改用内置下载器");
+        }
 
-        let file = std::fs::File::open(&zip_path)?;
-        let mut zip = zip::ZipArchive::new(file)?;
-        let mut done = false;
-        for i in 0..zip.len() {
-            let mut entry = zip.by_index(i)?;
-            if !entry.name().to_ascii_lowercase().ends_with("aria2c.exe") {
-                continue;
+        #[cfg(target_os = "windows")]
+        {
+            let root = root_dir().to_path_buf();
+            let exe = root.join("runtime").join("aria2").join("aria2c.exe");
+            let dir = exe.parent().ok_or_else(|| anyhow!("路径异常"))?.to_path_buf();
+            std::fs::create_dir_all(&dir)?;
+
+            let zip_path = dir.join("aria2.zip");
+            // 两兆多的包，走内置下载器就够；这里不能递归调 aria2
+            http::download_direct(ARIA2_ZIP, &zip_path, 0)?;
+
+            let file = std::fs::File::open(&zip_path)?;
+            let mut zip = zip::ZipArchive::new(file)?;
+            let mut done = false;
+            for i in 0..zip.len() {
+                let mut entry = zip.by_index(i)?;
+                if !entry.name().to_ascii_lowercase().ends_with("aria2c.exe") {
+                    continue;
+                }
+                let mut buf = Vec::new();
+                std::io::Read::read_to_end(&mut entry, &mut buf)?;
+                std::fs::write(&exe, buf)?;
+                done = true;
+                break;
             }
-            let mut buf = Vec::new();
-            std::io::Read::read_to_end(&mut entry, &mut buf)?;
-            std::fs::write(&exe, buf)?;
-            done = true;
-            break;
+            let _ = std::fs::remove_file(&zip_path);
+            if !done {
+                bail!("压缩包里没有 aria2c.exe");
+            }
+            Ok(exe)
         }
-        let _ = std::fs::remove_file(&zip_path);
-        if !done {
-            bail!("压缩包里没有 aria2c.exe");
-        }
-        Ok(exe)
     }
 
     fn start() -> Result<Aria2> {

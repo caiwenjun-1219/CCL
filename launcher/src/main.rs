@@ -2,7 +2,7 @@
 
 // release 构建不带控制台窗口：双击 exe 时不会先弹一个黑框。
 // debug 构建保留控制台，方便看日志和 panic。
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod account;
 mod aria2;
@@ -14,6 +14,7 @@ mod lanshare;
 mod launch;
 mod microsoft;
 mod p2p;
+mod platform;
 mod theme;
 
 use std::path::{Path, PathBuf};
@@ -1083,9 +1084,7 @@ impl App {
     }
 
     fn open_dir(&self) {
-        let _ = std::process::Command::new("explorer")
-            .arg(&self.game_dir)
-            .spawn();
+        platform::open_path(&self.game_dir);
     }
 
     fn running(&mut self) -> bool {
@@ -2028,7 +2027,7 @@ impl App {
                 } else {
                     "https://zh.ccl.caiwenjun.top"
                 };
-                let _ = std::process::Command::new("explorer").arg(url).spawn();
+                platform::open(url);
             }
             return;
         }

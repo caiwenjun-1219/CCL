@@ -24,14 +24,14 @@ pub fn detect(root: &Path) -> Option<PathBuf> {
     }
 
     // 启动器自带：runtime/jdk-25 优先，其次任意 jdk-*
-    let preferred = root.join("runtime").join("jdk-25").join(exe());
+    let preferred = crate::platform::java_bin_in(&root.join("runtime").join("jdk-25"));
     if preferred.is_file() {
         return Some(preferred);
     }
     if let Ok(rd) = std::fs::read_dir(root.join("runtime")) {
         let mut found: Vec<PathBuf> = rd
             .flatten()
-            .map(|e| e.path().join("bin").join(exe()))
+            .map(|e| crate::platform::java_bin_in(&e.path()))
             .filter(|p| p.is_file())
             .collect();
         found.sort();
@@ -88,7 +88,7 @@ pub fn describe(java: &Path) -> String {
 /// 下载并解压一个 JRE 到 `runtime/jdk-<major>`，返回 java 路径。
 pub fn install(root: &Path, major: u32, prog: Arc<Progress>) -> Result<PathBuf> {
     let target = root.join("runtime").join(format!("jdk-{major}"));
-    let ready = target.join("bin").join(exe());
+    let ready = crate::platform::java_bin_in(&target);
     if ready.is_file() {
         return Ok(ready);
     }
@@ -98,22 +98,22 @@ pub fn install(root: &Path, major: u32, prog: Arc<Progress>) -> Result<PathBuf> 
 
     prog.set_stage("获取 Java 下载地址");
     let url = resolve_url(major)?;
-    let zip = tmp.join("jre.zip");
+    let archive = tmp.join(format!("jre.{}", crate::platform::JDK_ARCHIVE_EXT));
 
     prog.set_stage("下载 Java 运行时");
-    download_with_mirror(&url, major, &zip).with_context(|| "下载 Java 失败")?;
+    download_with_mirror(&url, major, &archive).with_context(|| "下载 Java 失败")?;
 
     prog.set_stage("解压 Java 运行时");
     let out = tmp.join("unpacked");
     let _ = std::fs::remove_dir_all(&out);
     std::fs::create_dir_all(&out)?;
-    expand(&zip, &out)?;
+    crate::platform::expand_archive(&archive, &out)?;
 
-    // Adoptium 的 zip 里是一层带版本号的目录，找它
+    // Adoptium 的包里是一层带版本号的目录，找它（macOS 的 java 在 Contents/Home 下）
     let mut top = None;
     for entry in std::fs::read_dir(&out)?.flatten() {
         let p = entry.path();
-        if p.is_dir() && p.join("bin").join(exe()).is_file() {
+        if p.is_dir() && crate::platform::java_bin_in(&p).is_file() {
             top = Some(p);
             break;
         }
@@ -136,7 +136,9 @@ pub fn install(root: &Path, major: u32, prog: Arc<Progress>) -> Result<PathBuf> 
 /// 但那要跟一次 302，不如直接问 JSON 拿最终地址，好判断是不是 GitHub。
 fn resolve_url(major: u32) -> Result<String> {
     let api = format!(
-        "{ADOPTIUM_API}/assets/latest/{major}/hotspot?architecture=x64&image_type=jre&os=windows&vendor=eclipse"
+        "{ADOPTIUM_API}/assets/latest/{major}/hotspot?architecture={}&image_type=jre&os={}&vendor=eclipse",
+        crate::platform::ADOPTIUM_ARCH,
+        crate::platform::ADOPTIUM_OS
     );
     let text = crate::http::get_text(&api)?;
     let v: serde_json::Value = serde_json::from_str(&text).context("Adoptium 返回的不是 JSON")?;
@@ -153,9 +155,11 @@ fn resolve_url(major: u32) -> Result<String> {
 /// 清华的 Adoptium 镜像能跑满带宽，所以放最前面。文件名和上游一致，直接从 URL 尾部取。
 fn download_with_mirror(url: &str, major: u32, dest: &Path) -> Result<()> {
     let mut candidates: Vec<String> = Vec::new();
-    if let Some(name) = url.rsplit('/').next().filter(|n| n.ends_with(".zip")) {
+    if let Some(name) = url.rsplit('/').next().filter(|n| n.contains(".zip") || n.contains(".tar.gz")) {
         candidates.push(format!(
-            "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/{major}/jre/x64/windows/{name}"
+            "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/{major}/jre/{}/{}/{name}",
+            crate::platform::JDK_DIR_ARCH,
+            crate::platform::JDK_DIR_OS
         ));
     }
     if url.contains("github.com") {
@@ -176,47 +180,8 @@ fn download_with_mirror(url: &str, major: u32, dest: &Path) -> Result<()> {
     Err(last.unwrap_or_else(|| anyhow::anyhow!("没有可用的下载源")))
 }
 
-fn expand(zip: &Path, dest: &Path) -> Result<()> {
-    // 用系统自带的 tar（Win10+ 的 bsdtar 认识 zip），省一个压缩库依赖
-    let out = Command::new("tar")
-        .args(["-xf"])
-        .arg(zip)
-        .arg("-C")
-        .arg(dest)
-        .output()
-        .context("调用 tar 失败")?;
-    if out.status.success() {
-        return Ok(());
-    }
-    // 退回 PowerShell，老系统上 tar 可能不可用
-    let ps = format!(
-        "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-        zip.display(),
-        dest.display()
-    );
-    let out = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
-        .output()
-        .context("调用 PowerShell 失败")?;
-    if !out.status.success() {
-        anyhow::bail!(
-            "解压失败：{}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    Ok(())
-}
-
-fn exe() -> &'static str {
-    if cfg!(windows) {
-        "java.exe"
-    } else {
-        "java"
-    }
-}
-
 fn from_path() -> Option<PathBuf> {
-    let out = Command::new("where").arg("java").output().ok()?;
+    let out = Command::new(crate::platform::WHICH).arg("java").output().ok()?;
     if !out.status.success() {
         return None;
     }
@@ -230,21 +195,7 @@ fn from_path() -> Option<PathBuf> {
 }
 
 fn install_bases() -> Vec<PathBuf> {
-    let mut bases = Vec::new();
-    for var in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
-        let Ok(root) = std::env::var(var) else {
-            continue;
-        };
-        let root = PathBuf::from(root);
-        bases.push(root.join("Java"));
-        bases.push(root.join("Eclipse Adoptium"));
-        bases.push(root.join("Microsoft"));
-        bases.push(root.join("BellSoft"));
-        bases.push(root.join("Programs").join("Eclipse Adoptium"));
-        bases.push(root.join("Programs").join("Microsoft"));
-        bases.push(root.join("Zulu"));
-    }
-    bases
+    crate::platform::java_bases()
 }
 
 /// 在一个父目录里找带 bin/java 的子目录，取名字排序最大的那个（通常是新版本）。
@@ -253,7 +204,7 @@ fn newest_under(base: &Path) -> Option<PathBuf> {
     let mut found: Vec<PathBuf> = rd
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.join("bin").join(exe()).is_file())
+        .filter(|p| crate::platform::java_bin_in(p).is_file())
         .collect();
     found.sort();
     found.pop()
