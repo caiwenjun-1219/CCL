@@ -121,7 +121,9 @@ jobs:
           java-version: '21'
       - name: 构建 APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
 
       - name: 打包并算校验值
         id: pack
