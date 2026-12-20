@@ -113,11 +113,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # ubuntu-latest 自带完整 Android SDK 且已接受许可证，不要再跑 setup-android
+      # （它会去拉 SDK Preview 并卡在 sdkmanager 的许可证交互上）。
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
       - name: 构建 APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
