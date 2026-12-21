@@ -2,8 +2,8 @@
 
 液态玻璃风格的 Minecraft 启动器。只负责「启动」和「补文件」，游戏本体是官方客户端。
 
-> 0.2.0 是当前版本（加入手机双向传与 P2P 联机），提供 Windows x64、Linux x64、
-> macOS x64 / arm64 四个构建。它和主线的 CCL 桌面端（Electron + XMCL）是两条线：
+> 0.3.0 是当前版本（补齐 Linux / macOS / Android），提供 Windows x64、Linux x64、
+> macOS x64 / arm64 四个构建，另有单独的 Android 工程。它和主线的 CCL 桌面端（Electron + XMCL）是两条线：
 > 这个更轻（单个可执行文件，约 10 MB），功能也少。
 >
 > 源码在 CCL 主仓库的 `launcher/` 目录下，发布走 `launcher-v*` 标签。
@@ -23,11 +23,11 @@
 
 ```bash
 # Windows (PowerShell)
-Get-FileHash .\CCL-Launcher-0.2.0-win-x64.exe -Algorithm SHA256
+Get-FileHash .\CCL-Launcher-0.3.0-win-x64.exe -Algorithm SHA256
 
 # Linux / macOS
-sha256sum CCL-Launcher-0.2.0-linux-x64.tar.gz
-shasum -a 256 CCL-Launcher-0.2.0-macos-arm64.zip
+sha256sum CCL-Launcher-0.3.0-linux-x64.tar.gz
+shasum -a 256 CCL-Launcher-0.3.0-macos-arm64.zip
 ```
 
 首次启动会在程序旁边建 `game/`，第一次启动某个版本时自动下载客户端、库和资源。

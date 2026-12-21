@@ -75,7 +75,7 @@ object LaunchArguments {
                 .replace("\${classpath_separator}", ":")
                 .replace("\${classpath}", cp.joinToString(":"))
                 .replace("\${launcher_name}", "CCL Android")
-                .replace("\${launcher_version}", "0.2.0")
+                .replace("\${launcher_version}", "0.3.0")
                 .replace("\${auth_player_name}", req.username)
                 .replace("\${auth_uuid}", uuid)
                 .replace("\${auth_access_token}", req.accessToken)
