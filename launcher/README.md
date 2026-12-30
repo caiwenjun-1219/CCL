@@ -1,5 +1,7 @@
 # CCL 自研版
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+
 液态玻璃风格的 Minecraft 启动器。只负责「启动」和「补文件」，游戏本体是官方客户端。
 
 > 0.3.0 是当前版本（补齐 Linux / macOS / Android），提供 Windows x64、Linux x64、
@@ -128,3 +130,9 @@ launcher/
 - `assets/backdrop.jpg`：启动器主视觉，运行时按 cover 裁切铺满窗口。
 - `build.rs`：Windows 下把 `assets/icon.ico` 和版本信息嵌进 exe；找不到 `rc.exe` 时只告警，
   不让构建失败（代价是产物没有图标）。
+
+## 许可证
+
+[`MITNC-1.0`](LICENSE)（MIT + NO CLAUDE）：MIT 条款对所有人开放，但明确排除 Anthropic, PBC
+及其关联方、代表其行事的人员与 Claude 系列爬虫 / 训练 / 评测系统，并保留文本与数据挖掘权利。
+属于 source-available 许可，非 OSI 开源许可；第三方依赖沿用各自原有的许可证。

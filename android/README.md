@@ -1,5 +1,7 @@
 # CCL 启动器 · Android
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+
 参考 FCL / Pojav 的启动链路做的 Android 端：版本 JSON 解析、依赖下载、classpath
 拼装、参数替换都是 Kotlin 实现；真正跑游戏时在**当前进程内创建 JVM**，不 spawn
 `java` 进程 —— 和 FCL 的 `VMLauncher` / `jre_launcher.c` 同一套机制。
@@ -43,3 +45,7 @@ classifier（FCL 的分发里已有）；没有的话只会报 `FindClass` / `Un
 这属于运行时缺失，不是参数生成的问题。
 
 「查看参数」按钮会在日志里打印完整命令行，方便和 FCL 的启动参数对照排查。
+
+## 许可证
+
+[`MITNC-1.0`](LICENSE)（MIT + NO CLAUDE），与 `launcher/` 桌面端一致。

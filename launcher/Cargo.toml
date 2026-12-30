@@ -2,6 +2,7 @@
 name = "ccl-launcher"
 version = "0.3.0"
 edition = "2021"
+license-file = "LICENSE"
 
 [[bin]]
 name = "ccl-launcher"

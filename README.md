@@ -30,6 +30,8 @@ Minecraft 启动器，两条产品线：
 
 自研版的发布标签是 `launcher-v*`，和主线的 `v*` 分开：<https://github.com/caiwenjun-1219/CCL/releases?q=launcher>
 
+自研版（`launcher/` 与 `android/`）采用 [`MITNC-1.0`](launcher/LICENSE)（MIT + NO CLAUDE）；主线桌面端沿用上游 MIT 许可（`desktop/LICENSE`）。
+
 - Releases：<https://github.com/caiwenjun-1219/CCL/releases>
 - 官网：<https://ccl.caiwenjun.top>
 - 论坛：<http://caiwenjuncraftlauncher.free.mbbs.cc>
